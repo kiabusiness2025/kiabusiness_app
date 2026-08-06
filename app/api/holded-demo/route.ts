@@ -16,6 +16,7 @@ const schema = z.object({
   employees_count: z.string().optional(),
   current_software: z.string().optional(),
   needs: z.string().max(800).optional(),
+  request_type: z.enum(['trial', 'migration_review']).optional().default('trial'),
   recaptcha_token: z.string().optional()
 });
 
@@ -41,8 +42,9 @@ export async function POST(request: NextRequest) {
     }
 
     const d = parsed.data;
+    const formattedNeeds = formatHoldedNeeds(d.request_type, d.needs);
 
-    const spam = checkSpam({ name: d.name, email: d.email, message: d.needs });
+    const spam = checkSpam({ name: d.name, email: d.email, message: formattedNeeds ?? undefined });
     if (spam.isSpam) return NextResponse.json({ ok: true });
 
     const recaptcha = await verifyRecaptchaToken({
@@ -64,7 +66,7 @@ export async function POST(request: NextRequest) {
         company_type: d.company_type ?? null,
         employees_count: d.employees_count ?? null,
         current_software: d.current_software ?? null,
-        needs: d.needs ?? null,
+        needs: formattedNeeds,
         status: 'pending'
       })
       .select('id')
@@ -82,7 +84,7 @@ export async function POST(request: NextRequest) {
       sendEmail({
         to: d.email,
         eventType: 'holded_demo.requested',
-        ...holdedDemoRequested(d.name, d.company_name),
+        ...holdedDemoRequested(d.name, d.company_name, d.request_type),
         metadata: { demo_id: demo.id }
       }),
       sendEmail({
@@ -96,7 +98,8 @@ export async function POST(request: NextRequest) {
           companyType: d.company_type,
           employeesCount: d.employees_count,
           currentSoftware: d.current_software,
-          needs: d.needs,
+          needs: formattedNeeds,
+          requestType: d.request_type,
           demoId: demo.id
         }),
         metadata: { demo_id: demo.id }
@@ -108,4 +111,14 @@ export async function POST(request: NextRequest) {
     console.error('[holded-demo]', err);
     return NextResponse.json({ error: 'Error interno.' }, { status: 500 });
   }
+}
+
+function formatHoldedNeeds(requestType: 'trial' | 'migration_review', needs?: string) {
+  const normalizedNeeds = needs?.trim();
+  if (requestType !== 'migration_review') {
+    return normalizedNeeds ?? null;
+  }
+
+  const intro = 'Solicitud desde portada Holded: revisión inicial de migración o formación.';
+  return normalizedNeeds ? `${intro}\n\n${normalizedNeeds}` : intro;
 }

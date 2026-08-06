@@ -11,7 +11,7 @@ const quoteRequestSchema = z.object({
   hp_url: z.string().optional(),
   email: z.string().email(),
   name: z.string().min(2).max(100),
-  phone: z.string().max(20).optional(),
+  phone: z.string().trim().max(40).optional(),
   services: z.array(z.string().min(1)).min(1),
   description: z.string().max(1000).optional(),
   recaptcha_token: z.string().optional()
@@ -120,7 +120,13 @@ export async function POST(request: NextRequest) {
     });
 
     if (adminEmails.length) {
-      const adminTpl = quoteReceivedAdmin(validated.name, validated.email, serviceList, descriptionText);
+      const adminTpl = quoteReceivedAdmin(
+        validated.name,
+        validated.email,
+        serviceList,
+        descriptionText,
+        validated.phone?.trim() || undefined
+      );
       await sendEmail({
         to: adminEmails,
         eventType: 'quote.received.admin',
