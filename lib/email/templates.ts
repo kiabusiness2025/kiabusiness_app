@@ -122,7 +122,13 @@ export function quoteReceivedClient(name: string, services: string) {
 }
 
 // ── 2. Quote received (admin) ────────────────────────────────────────────────
-export function quoteReceivedAdmin(name: string, email: string, services: string, description: string) {
+export function quoteReceivedAdmin(
+  name: string,
+  email: string,
+  services: string,
+  description: string,
+  phone?: string
+) {
   const safeName  = escapeHtml(name);
   const safeEmail = escapeHtml(email);
   return {
@@ -133,6 +139,7 @@ export function quoteReceivedAdmin(name: string, email: string, services: string
       ${table(
         detail('Nombre', safeName),
         detail('Email', `<a href="mailto:${safeEmail}" style="color:#c88b25;">${safeEmail}</a>`),
+        ...(phone ? [detail('Teléfono', escapeHtml(phone))] : []),
         detail('Servicios', escapeHtml(services)),
         detail('Descripción', escapeHtml(description) || '—')
       )}
@@ -422,17 +429,34 @@ export function documentRequired(name: string, service: string, docs: string[]) 
 }
 
 // ── 16. Holded demo — solicitud recibida (usuario) ───────────────────────────
-export function holdedDemoRequested(name: string, companyName: string) {
+export function holdedDemoRequested(
+  name: string,
+  companyName: string,
+  requestType: 'trial' | 'migration_review' = 'trial'
+) {
+  const isMigrationReview = requestType === 'migration_review';
   return {
-    subject: 'Hemos recibido tu solicitud de prueba Holded 14 días — EXPERT',
+    subject: isMigrationReview
+      ? 'Hemos recibido tu solicitud de revisión inicial Holded — EXPERT'
+      : 'Hemos recibido tu solicitud de prueba Holded 14 días — EXPERT',
     html: base('Solicitud recibida', `
       ${heading('¡Solicitud recibida!')}
       ${para(`Hola <strong>${escapeHtml(name)}</strong>,`)}
-      ${para('Hemos recibido tu solicitud para la prueba Holded de 14 días. Te orientaremos para activarla y te lo confirmaremos por email en menos de <strong>24 horas hábiles</strong>.')}
+      ${isMigrationReview
+        ? para('Hemos recibido tu solicitud de revisión inicial para Holded. En menos de <strong>24 horas hábiles</strong> revisaremos tu caso y te contactaremos con el siguiente paso recomendado.')
+        : para('Hemos recibido tu solicitud para la prueba Holded de 14 días. Te orientaremos para activarla y te lo confirmaremos por email en menos de <strong>24 horas hábiles</strong>.')}
       ${table(
         detail('Empresa', escapeHtml(companyName)),
-        detail('Próximo paso', 'Recibirás un email cuando la demo esté activa'),
-        detail('Incluido', 'Acceso de prueba al software Holded. Configuración, migración y formación se contratan aparte si las necesitas.')
+        detail(
+          'Próximo paso',
+          isMigrationReview ? 'Recibirás una propuesta o recomendación inicial adaptada a tu caso' : 'Recibirás un email cuando la demo esté activa'
+        ),
+        detail(
+          'Enfoque',
+          isMigrationReview
+            ? 'Revisión inicial de migración, implantación o formación en Holded.'
+            : 'Acceso de prueba al software Holded. Configuración, migración y formación se contratan aparte si las necesitas.'
+        )
       )}
       ${para('Si tienes cualquier pregunta mientras tanto, puedes responder directamente a este email.')}
     `)
@@ -449,13 +473,21 @@ export function holdedDemoRequestAdmin(input: {
   employeesCount?: string | null;
   currentSoftware?: string | null;
   needs?: string | null;
+  requestType?: 'trial' | 'migration_review';
   demoId: string;
 }) {
+  const isMigrationReview = input.requestType === 'migration_review';
   return {
-    subject: `Nueva solicitud prueba Holded 14 días: ${escapeHtml(input.companyName)}`,
+    subject: isMigrationReview
+      ? `Nueva solicitud Holded: revisión inicial de ${escapeHtml(input.companyName)}`
+      : `Nueva solicitud prueba Holded 14 días: ${escapeHtml(input.companyName)}`,
     html: base('Nueva solicitud demo Holded', `
-      ${heading('Nueva solicitud de prueba Holded 14 días')}
-      ${para('Se ha recibido una solicitud de prueba gratuita de Holded desde el sitio web.')}
+      ${heading(isMigrationReview ? 'Nueva solicitud Holded — revisión inicial' : 'Nueva solicitud de prueba Holded 14 días')}
+      ${para(
+        isMigrationReview
+          ? 'Se ha recibido una solicitud de revisión inicial para migración, implantación o formación en Holded desde la portada del sitio web.'
+          : 'Se ha recibido una solicitud de prueba gratuita de Holded desde el sitio web.'
+      )}
       ${table(
         detail('Nombre', escapeHtml(input.name)),
         detail('Email', `<a href="mailto:${escapeHtml(input.email)}" style="color:#c88b25;">${escapeHtml(input.email)}</a>`),

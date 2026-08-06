@@ -34,7 +34,7 @@ export default function PlanGratuitoPage() {
       const res = await fetch('/api/holded-demo', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...form, recaptcha_token })
+        body: JSON.stringify({ ...form, request_type: 'trial', recaptcha_token })
       });
       const data = await res.json();
       if (res.ok && data.ok) {

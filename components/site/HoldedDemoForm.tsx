@@ -7,7 +7,15 @@ import { getRecaptchaToken } from '@/lib/utils/recaptcha-client';
 
 export function HoldedDemoForm() {
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
-  const [fields, setFields] = useState({ nombre: '', email: '', empresa: '', mensaje: '', hp_url: '' });
+  const [error, setError] = useState('');
+  const [fields, setFields] = useState({
+    nombre: '',
+    email: '',
+    telefono: '',
+    empresa: '',
+    mensaje: '',
+    hp_url: ''
+  });
 
   function onChange(e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) {
     setFields((prev) => ({ ...prev, [e.target.name]: e.target.value }));
@@ -15,25 +23,33 @@ export function HoldedDemoForm() {
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!fields.nombre || !fields.email || !fields.mensaje) return;
+    if (!fields.nombre || !fields.email || !fields.telefono || !fields.empresa || !fields.mensaje) return;
     setStatus('loading');
+    setError('');
     try {
-      const recaptcha_token = await getRecaptchaToken('contact');
-      const res = await fetch('/api/contact', {
+      const recaptcha_token = await getRecaptchaToken('holded_demo');
+      const res = await fetch('/api/holded-demo', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          nombre: fields.nombre,
+          name: fields.nombre,
           email: fields.email,
-          asunto: 'Demo Holded',
-          mensaje: `Empresa/Actividad: ${fields.empresa || '—'}\n\n${fields.mensaje}`,
+          phone: fields.telefono,
+          company_name: fields.empresa,
+          needs: fields.mensaje,
+          request_type: 'migration_review',
           hp_url: fields.hp_url,
           recaptcha_token
         })
       });
-      if (!res.ok) throw new Error();
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error ?? 'No se pudo enviar la solicitud.');
+      }
       setStatus('success');
-    } catch {
+    } catch (submitError) {
+      const message = submitError instanceof Error ? submitError.message : 'No se pudo enviar la solicitud.';
+      setError(message);
       setStatus('error');
     }
   }
@@ -61,7 +77,7 @@ export function HoldedDemoForm() {
       onSubmit={onSubmit}
       className="border border-[#D4A017]/25 bg-[#F8F6F1] p-6 text-[#0D1B2A] shadow-[0_22px_60px_rgba(13,27,42,0.32)]"
     >
-      <p className="text-xs font-bold uppercase tracking-[0.22em] text-[#D4A017]">Solicitud de demostración</p>
+      <p className="text-xs font-bold uppercase tracking-[0.22em] text-[#D4A017]">Solicitud de revisión</p>
       <h3 className="mt-3 font-serif text-3xl font-bold">Agenda una revisión inicial</h3>
       <p className="mt-3 text-sm leading-6 text-[#23364D]">
         Cuéntanos el punto de partida y prepararemos una propuesta de migración o formación en Holded.
@@ -95,9 +111,19 @@ export function HoldedDemoForm() {
           className="min-h-12 border border-[#D4A017]/25 bg-[#F8F6F1] px-4 text-sm outline-none transition focus:border-[#D4A017]"
         />
         <input
+          name="telefono"
+          type="tel"
+          value={fields.telefono}
+          onChange={onChange}
+          required
+          placeholder="Teléfono / WhatsApp"
+          className="min-h-12 border border-[#D4A017]/25 bg-[#F8F6F1] px-4 text-sm outline-none transition focus:border-[#D4A017]"
+        />
+        <input
           name="empresa"
           value={fields.empresa}
           onChange={onChange}
+          required
           placeholder="Empresa o actividad"
           className="min-h-12 border border-[#D4A017]/25 bg-[#F8F6F1] px-4 text-sm outline-none transition focus:border-[#D4A017]"
         />
@@ -113,7 +139,7 @@ export function HoldedDemoForm() {
       </div>
       {status === 'error' && (
         <p className="mt-3 text-sm text-red-600">
-          Error al enviar. Escríbenos a{' '}
+          {error || 'Error al enviar.'} Escríbenos a{' '}
           <a href="mailto:info@expertconsulting.es" className="underline">
             info@expertconsulting.es
           </a>
@@ -124,7 +150,7 @@ export function HoldedDemoForm() {
         disabled={status === 'loading'}
         className="mt-5 inline-flex min-h-12 w-full items-center justify-center bg-[#D4A017] px-6 py-3 text-sm font-bold uppercase tracking-wide text-[#0D1B2A] transition hover:bg-[#F2C14E] disabled:opacity-60"
       >
-        {status === 'loading' ? 'Enviando...' : 'Solicitar demostración'}
+        {status === 'loading' ? 'Enviando...' : 'Solicitar revisión inicial'}
       </button>
     </form>
   );
