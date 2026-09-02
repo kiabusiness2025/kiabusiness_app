@@ -2,8 +2,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/integrations/supabase';
 import { sendEmail } from '@/lib/email/send';
-import { welcomeEmail } from '@/lib/email/templates';
+import { welcomeEmail, newUserRegisteredAdmin } from '@/lib/email/templates';
+import { notifyAdmins } from '@/lib/integrations/push';
 import { safeRedirectPath } from '@/lib/auth/safe-redirect';
+
+function getAdminEmails(): string[] {
+  return (process.env.ADMIN_EMAILS ?? 'info@expertconsulting.es')
+    .split(',')
+    .map((e) => e.trim())
+    .filter(Boolean);
+}
 
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
@@ -86,6 +94,28 @@ export async function GET(request: NextRequest) {
             .from('profiles')
             .update({ welcome_email_sent: true })
             .eq('id', user.id);
+
+          // Notify admins of self-service signups (skip staff accounts)
+          if (profile.role !== 'admin' && profile.role !== 'owner') {
+            const adminTpl = newUserRegisteredAdmin({
+              name: displayName,
+              email: user.email,
+              registrationMethod: 'Auto-registro (login/signup)'
+            });
+            sendEmail({
+              to: getAdminEmails(),
+              eventType: 'user.registered.admin',
+              ...adminTpl,
+              metadata: { user_id: user.id }
+            }).catch((err) => console.error('[auth/callback] admin signup email failed:', err));
+
+            notifyAdmins({
+              title: `👤 Nuevo usuario — ${displayName}`,
+              body : user.email,
+              url  : '/admin/usuarios',
+              tag  : `signup-${user.id}`,
+            }).catch(() => {});
+          }
         }
       }
     }

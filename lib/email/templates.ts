@@ -1,4 +1,5 @@
 ﻿import { getPublicAppUrl } from '@/lib/utils/app-url';
+import { getCalOnboardingUrl } from '@/lib/utils/cal';
 
 const BRAND = {
   from: process.env.RESEND_FROM_EMAIL ?? 'EXPERT <info@expertconsulting.es>',
@@ -307,6 +308,7 @@ export function subscriptionCreated(name: string, planName: string, periodEnd: s
       )}
       ${para('Puedes gestionar tu suscripción, descargar facturas o cancelar en cualquier momento desde el portal de facturación.')}
       ${btn('Gestionar suscripción', `${BRAND.appUrl}/dashboard/suscripciones`)}
+      ${getCalOnboardingUrl() ? para(`Para arrancar con buen pie, <a href="${getCalOnboardingUrl()}" style="color:#c88b25;font-weight:bold;">reserva tu llamada de onboarding</a> (15-20 min) con tu gestor.`) : ''}
     `)
   };
 }
@@ -1363,6 +1365,87 @@ export function documentRejected(name: string, documentName: string, service: st
       ${para('Por favor, accede a tu expediente y sube de nuevo el documento correcto. Si tienes dudas sobre qué necesitamos exactamente, responde a este correo o escríbenos.')}
       ${btn('Ver mi expediente', `${BRAND.appUrl}/dashboard/expedientes/${caseId}`)}
       ${para('<small style="color:#8899aa;">Disculpa las molestias. Estamos aquí para ayudarte en cada paso del proceso.</small>')}
+    `)
+  };
+}
+
+// ── Holded connect — success (client) ─────────────────────────────────────────
+export function holdedConnectedClient(name: string) {
+  return {
+    subject: 'Holded conectado correctamente — EXPERT',
+    html: base('Holded conectado', `
+      ${heading('¡Holded conectado!')}
+      ${para(`Hola <strong>${escapeHtml(name)}</strong>,`)}
+      ${para('Tu cuenta de Holded se ha conectado correctamente a tu panel EXPERT. Ya podemos empezar a revisar tu contabilidad y mantenerte al día con tus obligaciones fiscales.')}
+      ${btn('Ver mi integración', `${BRAND.appUrl}/dashboard/integraciones/holded`)}
+    `)
+  };
+}
+
+// ── Holded connect — success (admin) ──────────────────────────────────────────
+export function holdedConnectedAdmin(name: string, email: string) {
+  const safeName  = escapeHtml(name);
+  const safeEmail = escapeHtml(email);
+  return {
+    subject: `🔌 Holded conectado — ${safeName}`,
+    html: base('Holded conectado', `
+      ${heading('Cliente conectó Holded')}
+      ${table(
+        detail('Nombre', safeName),
+        detail('Email', `<a href="mailto:${safeEmail}" style="color:#c88b25;">${safeEmail}</a>`)
+      )}
+      ${btn('Ver en Clientes', `${BRAND.appUrl}/admin/clientes`)}
+    `)
+  };
+}
+
+// ── Holded connect — failed attempt (client) ──────────────────────────────────
+export function holdedConnectFailedClient(name: string, reason: string) {
+  return {
+    subject: 'No hemos podido conectar tu Holded — EXPERT',
+    html: base('Error al conectar Holded', `
+      ${heading('No pudimos conectar tu Holded')}
+      ${para(`Hola <strong>${escapeHtml(name)}</strong>,`)}
+      ${para(`Intentaste conectar tu cuenta de Holded pero no lo hemos podido verificar: <strong>${escapeHtml(reason)}</strong>.`)}
+      ${para('Revisa que la API key sea correcta y tenga los permisos necesarios, o pídenos ayuda respondiendo a este correo.')}
+      ${btn('Intentar de nuevo', `${BRAND.appUrl}/dashboard/integraciones/holded`)}
+    `)
+  };
+}
+
+// ── Holded connect — failed attempt (admin) ───────────────────────────────────
+export function holdedConnectFailedAdmin(name: string, email: string, reason: string) {
+  const safeName  = escapeHtml(name);
+  const safeEmail = escapeHtml(email);
+  return {
+    subject: `⚠️ Intento de conexión Holded fallido — ${safeName}`,
+    html: base('Intento de conexión fallido', `
+      ${heading('Un cliente no pudo conectar Holded')}
+      ${table(
+        detail('Nombre', safeName),
+        detail('Email', `<a href="mailto:${safeEmail}" style="color:#c88b25;">${safeEmail}</a>`),
+        detail('Motivo', escapeHtml(reason))
+      )}
+      ${btn('Ver en Clientes', `${BRAND.appUrl}/admin/clientes`)}
+    `)
+  };
+}
+
+// ── Subscription payment failed — admin notification ──────────────────────────
+export function subscriptionPaymentFailedAdmin(name: string, email: string, planName: string) {
+  const safeName  = escapeHtml(name);
+  const safeEmail = escapeHtml(email);
+  return {
+    subject: `⚠️ Pago de suscripción fallido — ${safeName}`,
+    html: base('Pago fallido', `
+      ${heading('Pago de suscripción fallido')}
+      ${table(
+        detail('Nombre', safeName),
+        detail('Email', `<a href="mailto:${safeEmail}" style="color:#c88b25;">${safeEmail}</a>`),
+        detail('Plan', escapeHtml(planName))
+      )}
+      ${para('Stripe reintentará el cobro automáticamente. El cliente ya ha recibido un aviso para actualizar su método de pago.')}
+      ${btn('Ver en Pagos', `${BRAND.appUrl}/admin/pagos`)}
     `)
   };
 }

@@ -4,6 +4,40 @@ import { createServerSupabaseClient, getSupabaseAdmin } from '@/lib/integrations
 import { encryptSecret, keyLast4 } from '@/lib/security/encryption';
 import { isEncryptionConfigured, createHoldedClientFromRawKey, type HoldedPermissions } from '@/lib/integrations/holded/holded-client';
 import { holdedErrorMessage } from '@/lib/integrations/holded/holded-errors';
+import { sendEmail } from '@/lib/email/send';
+import { notifyAdmins } from '@/lib/integrations/push';
+import { holdedConnectedClient, holdedConnectedAdmin, holdedConnectFailedClient, holdedConnectFailedAdmin } from '@/lib/email/templates';
+
+function getAdminEmails(): string[] {
+  return (process.env.ADMIN_EMAILS ?? 'info@expertconsulting.es')
+    .split(',').map((e) => e.trim()).filter(Boolean);
+}
+
+function notifyHoldedConnectResult(
+  ok: boolean,
+  clientName: string,
+  clientEmail: string,
+  reason?: string,
+): void {
+  const adminEmails = getAdminEmails();
+  if (ok) {
+    sendEmail({ to: clientEmail, eventType: 'holded.connected', ...holdedConnectedClient(clientName) })
+      .catch((err) => console.error('[holded/connect] client success email failed:', err));
+    if (adminEmails.length) {
+      sendEmail({ to: adminEmails, eventType: 'holded.connected.admin', ...holdedConnectedAdmin(clientName, clientEmail) })
+        .catch((err) => console.error('[holded/connect] admin success email failed:', err));
+    }
+    notifyAdmins({ title: `🔌 Holded conectado — ${clientName}`, body: clientEmail, url: '/admin/clientes', tag: `holded-connect-${clientEmail}` }).catch(() => {});
+  } else {
+    const safeReason = reason ?? 'Error desconocido';
+    sendEmail({ to: clientEmail, eventType: 'holded.connect_failed', ...holdedConnectFailedClient(clientName, safeReason) })
+      .catch((err) => console.error('[holded/connect] client failure email failed:', err));
+    if (adminEmails.length) {
+      sendEmail({ to: adminEmails, eventType: 'holded.connect_failed.admin', ...holdedConnectFailedAdmin(clientName, clientEmail, safeReason) })
+        .catch((err) => console.error('[holded/connect] admin failure email failed:', err));
+    }
+  }
+}
 
 const permissionsSchema = z.object({
   contacts        : z.boolean().default(false),
@@ -56,11 +90,13 @@ export async function POST(request: NextRequest) {
     // ── Resolve company ───────────────────────────────────────────────────────
     const { data: profile } = await getSupabaseAdmin()
       .from('profiles')
-      .select('active_company_id')
+      .select('active_company_id, full_name')
       .eq('id', user.id)
       .single();
 
-    const companyId = bodyCompanyId ?? profile?.active_company_id ?? null;
+    const companyId   = bodyCompanyId ?? profile?.active_company_id ?? null;
+    const clientEmail = user.email ?? '';
+    const clientName  = profile?.full_name ?? clientEmail.split('@')[0] ?? 'Cliente';
 
     // Verify the user belongs to this company (if company-scoped)
     if (companyId) {
@@ -82,17 +118,15 @@ export async function POST(request: NextRequest) {
     try {
       testResult = await client.testConnection();
     } catch (err) {
-      return NextResponse.json(
-        { error: `No se pudo conectar con Holded: ${holdedErrorMessage(err)}` },
-        { status: 502 }
-      );
+      const reason = `No se pudo conectar con Holded: ${holdedErrorMessage(err)}`;
+      if (clientEmail) notifyHoldedConnectResult(false, clientName, clientEmail, reason);
+      return NextResponse.json({ error: reason }, { status: 502 });
     }
 
     if (!testResult.ok) {
-      return NextResponse.json(
-        { error: 'La API key de Holded no es válida o no tiene permisos suficientes', warnings: testResult.warnings },
-        { status: 422 }
-      );
+      const reason = 'La API key de Holded no es válida o no tiene permisos suficientes';
+      if (clientEmail) notifyHoldedConnectResult(false, clientName, clientEmail, reason);
+      return NextResponse.json({ error: reason, warnings: testResult.warnings }, { status: 422 });
     }
 
     // ── Encrypt and persist ───────────────────────────────────────────────────
@@ -153,6 +187,8 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Error guardando credencial segura' }, { status: 500 });
       }
 
+      if (clientEmail) notifyHoldedConnectResult(true, clientName, clientEmail);
+
       return NextResponse.json({
         ok: true,
         integration: updated,
@@ -181,6 +217,8 @@ export async function POST(request: NextRequest) {
         await admin.from('client_integrations').delete().eq('id', inserted.id);
         return NextResponse.json({ error: 'Error guardando credencial segura' }, { status: 500 });
       }
+
+      if (clientEmail) notifyHoldedConnectResult(true, clientName, clientEmail);
 
       return NextResponse.json({
         ok: true,

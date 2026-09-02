@@ -14,7 +14,8 @@ import {
   servicePaymentConfirmed,
   servicePaymentConfirmedAdmin,
   subscriptionCreated,
-  subscriptionPaymentFailed
+  subscriptionPaymentFailed,
+  subscriptionPaymentFailedAdmin
 } from '@/lib/email/templates';
 
 // IMP-036: los emails de CLIENTE en este webhook se enviaban con `await
@@ -802,6 +803,25 @@ export async function POST(req: NextRequest) {
             ...tpl,
             metadata: { subscription_id: sub.id }
           });
+
+          notifyAdmins({
+            title: `⚠️ Pago fallido — ${clientInfo.name}`,
+            body:  planName,
+            url:   `/admin/pagos`,
+            tag:   `sub-failed-${sub.id}`,
+          }).catch(() => {});
+
+          const adminEmails = getAdminEmails();
+          if (adminEmails.length) {
+            sendEmail({
+              to: adminEmails,
+              eventType: 'subscription.payment_failed.admin',
+              ...subscriptionPaymentFailedAdmin(clientInfo.name, clientInfo.email, planName),
+              metadata: { subscription_id: sub.id }
+            }).catch((err) => {
+              console.error('[webhook] admin payment-failed email failed:', err);
+            });
+          }
         }
       }
     }
