@@ -24,6 +24,7 @@ export function TenantIntegrationsForm({ tenantId }: { tenantId: string }) {
   const router = useRouter();
   const [statuses, setStatuses] = useState<IntegrationStatus[]>([]);
   const [loading, setLoading] = useState(true);
+  const [removeError, setRemoveError] = useState<string | null>(null);
 
   useEffect(() => {
     fetch(`/api/admin/tenants/${tenantId}/integrations`)
@@ -37,9 +38,19 @@ export function TenantIntegrationsForm({ tenantId }: { tenantId: string }) {
   const getUpdated = (key: string) => statuses.find((s) => s.integration === key)?.updated_at;
 
   const handleRemove = async (key: string) => {
-    await fetch(`/api/admin/tenants/${tenantId}/integrations?integration=${key}`, { method: 'DELETE' });
-    setStatuses((prev) => prev.filter((s) => s.integration !== key));
-    router.refresh();
+    setRemoveError(null);
+    try {
+      const res = await fetch(`/api/admin/tenants/${tenantId}/integrations?integration=${key}`, { method: 'DELETE' });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setRemoveError(data.error ?? 'No se pudo eliminar la integración');
+        return;
+      }
+      setStatuses((prev) => prev.filter((s) => s.integration !== key));
+      router.refresh();
+    } catch {
+      setRemoveError('Error de conexión');
+    }
   };
 
   if (loading) {
@@ -52,6 +63,9 @@ export function TenantIntegrationsForm({ tenantId }: { tenantId: string }) {
 
   return (
     <div className="space-y-4">
+      {removeError && (
+        <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-600">{removeError}</p>
+      )}
       {INTEGRATIONS.map((intg) => (
         <IntegrationCard
           key={intg.key}

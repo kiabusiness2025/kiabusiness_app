@@ -546,13 +546,23 @@ function CaseAssign({ clientId, currentCaseId, phone, onAssigned }: {
   }, [open, clientId]);
 
   const assign = async (caseId: string | null) => {
-    setOpen(false);
-    await fetch('/api/admin/whatsapp', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone, caseId }),
-    });
-    onAssigned(caseId);
+    setSaveError(null);
+    try {
+      const res = await fetch('/api/admin/whatsapp', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone, caseId }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setSaveError(data.error ?? 'No se pudo asignar el expediente');
+        return;
+      }
+      setOpen(false);
+      onAssigned(caseId);
+    } catch {
+      setSaveError('Error de conexión');
+    }
   };
 
   const createAndAssign = async () => {
@@ -617,6 +627,7 @@ function CaseAssign({ clientId, currentCaseId, phone, onAssigned }: {
               </button>
             </div>
           )}
+          {!creating && saveError && <p className="px-3 pt-2 text-[10px] text-red-600">{saveError}</p>}
           {loading && <p className="px-3 py-3 text-xs text-[#29384a]">Cargando…</p>}
           {!loading && cases.length === 0 && !creating && (
             <p className="px-3 py-3 text-xs text-[#29384a]">Sin expedientes — pulsa &quot;Nuevo&quot;</p>

@@ -59,6 +59,11 @@ export default function NewTenantPage() {
       if (!createRes.ok) { setError(createData.error ?? 'Error al crear el tenant'); return; }
       const tenantId: string = createData.tenant.id;
 
+      // Tenant is already created at this point — a branding/Holded-key
+      // failure below must not look like the whole thing silently worked
+      // (or silently redirect losing the data with no trace).
+      const warnings: string[] = [];
+
       // 2. Save branding if any field is set
       const hasBranding = s2.brand_name || s2.tagline || s2.primary_color !== DEFAULT_COLOR || s2.support_email;
       if (hasBranding) {
@@ -68,20 +73,28 @@ export default function NewTenantPage() {
         if (s2.primary_color !== DEFAULT_COLOR) settings.primary_color = s2.primary_color;
         if (s2.support_email) settings.support_email = s2.support_email.trim();
 
-        await fetch(`/api/admin/tenants/${tenantId}`, {
+        const brandingRes = await fetch(`/api/admin/tenants/${tenantId}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ settings }),
         });
+        if (!brandingRes.ok) warnings.push('la personalización de marca');
       }
 
       // 3. Save Holded key if provided
       if (s3.holdedKey.trim()) {
-        await fetch(`/api/admin/tenants/${tenantId}/integrations`, {
+        const holdedRes = await fetch(`/api/admin/tenants/${tenantId}/integrations`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ integration: 'holded', secret: s3.holdedKey.trim() }),
         });
+        if (!holdedRes.ok) warnings.push('la clave de Holded');
+      }
+
+      if (warnings.length > 0) {
+        setError(`El tenant se creó correctamente, pero no se pudo guardar ${warnings.join(' ni ')}. Añádelo desde la ficha del tenant.`);
+        setSubmitting(false);
+        return;
       }
 
       router.push(`/admin/tenants/${tenantId}`);

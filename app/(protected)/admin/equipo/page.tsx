@@ -60,14 +60,29 @@ export default function AdminEquipoPage() {
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/set-state-in-effect
 
   const handleRoleChange = async (userId: string, role: string) => {
+    if ((role === 'admin' || role === 'owner')) {
+      const target = members.find((m) => m.id === userId);
+      const confirmed = window.confirm(
+        `¿Dar acceso de ${role === 'owner' ? 'Owner' : 'Administrador'} a ${target?.email ?? 'este usuario'}? Podrá gestionar clientes, pagos y datos sensibles.`
+      );
+      if (!confirmed) return;
+    }
     setUpdatingId(userId);
+    setMsg(null);
     try {
-      await fetch('/api/admin/team', {
+      const res = await fetch('/api/admin/team', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId, role })
       });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setMsg({ text: data.error ?? 'No se pudo actualizar el rol', ok: false });
+        return;
+      }
       setMembers((prev) => prev.map((m) => m.id === userId ? { ...m, role } : m));
+    } catch {
+      setMsg({ text: 'Error de conexión', ok: false });
     } finally {
       setUpdatingId(null);
     }

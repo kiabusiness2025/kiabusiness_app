@@ -568,8 +568,18 @@ export function CampanasDashboard() {
 
   const handleDelete = async (id: string) => {
     if (!confirm('¿Eliminar este borrador?')) return;
-    await fetch(`/api/admin/campaigns/${id}`, { method: 'DELETE' });
-    load();
+    try {
+      const res = await fetch(`/api/admin/campaigns/${id}`, { method: 'DELETE' });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        window.alert(data.error ?? 'No se pudo eliminar la campaña');
+        return;
+      }
+    } catch {
+      window.alert('Error de conexión');
+    } finally {
+      load();
+    }
   };
 
   const sentCampaigns = campaigns.filter((c) => c.status === 'sent');

@@ -90,6 +90,7 @@ export function CorreoInbox({
   const [cases, setCases] = useState<Case[]>([]);
   const [caseSearch, setCaseSearch] = useState('');
   const [linking, setLinking] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
   const [searchInput, setSearchInput] = useState('');
   const [suggestingAI, setSuggestingAI] = useState(false);
 
@@ -295,8 +296,9 @@ export function CorreoInbox({
   const handleLink = async (caseId: string | null) => {
     if (!selected || !selectedSummary) return;
     setLinking(true);
+    setLinkError(null);
     try {
-      await fetch('/api/admin/correo', {
+      const res = await fetch('/api/admin/correo', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -307,10 +309,18 @@ export function CorreoInbox({
           clientEmail:    selectedSummary.fromEmail,
         }),
       });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setLinkError(data.error ?? 'No se pudo vincular el expediente');
+        return;
+      }
       setLinkedCaseId(caseId);
       setShowLinkModal(false);
-    } catch { /* silent */ }
-    setLinking(false);
+    } catch {
+      setLinkError('Error de conexión');
+    } finally {
+      setLinking(false);
+    }
   };
 
   const filteredCases = cases.filter((c) =>
@@ -785,6 +795,9 @@ export function CorreoInbox({
               </button>
             </div>
             <div className="p-4 space-y-3">
+              {linkError && (
+                <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-600">{linkError}</p>
+              )}
               <input
                 type="text"
                 placeholder="Buscar expediente o cliente..."

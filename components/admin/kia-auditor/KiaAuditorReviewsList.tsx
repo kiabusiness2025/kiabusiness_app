@@ -39,13 +39,25 @@ function ReviewRow({ review }: { review: Review }) {
   const [expanded, setExpanded] = useState(false);
   const [acking, setAcking]    = useState(false);
   const [acked, setAcked]      = useState(review.acknowledged);
+  const [ackError, setAckError] = useState<string | null>(null);
   const Icon  = STATUS_ICON[review.overall_status] ?? AlertTriangle;
 
   async function acknowledge() {
     setAcking(true);
-    await fetch(`/api/admin/kia-auditor/reviews/${review.id}/ack`, { method: 'POST' });
-    setAcked(true);
-    setAcking(false);
+    setAckError(null);
+    try {
+      const res = await fetch(`/api/admin/kia-auditor/reviews/${review.id}/ack`, { method: 'POST' });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setAckError(data.error ?? 'No se pudo confirmar');
+        return;
+      }
+      setAcked(true);
+    } catch {
+      setAckError('Error de conexión');
+    } finally {
+      setAcking(false);
+    }
   }
 
   return (
@@ -71,6 +83,7 @@ function ReviewRow({ review }: { review: Review }) {
               {acking ? '…' : 'ACK'}
             </button>
           )}
+          {ackError && <span className="text-[10px] text-red-600">{ackError}</span>}
           {review.findings.length > 0 && (
             <button onClick={() => setExpanded((v) => !v)} className="text-[#29384a]/40 hover:text-[#29384a]">
               {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}

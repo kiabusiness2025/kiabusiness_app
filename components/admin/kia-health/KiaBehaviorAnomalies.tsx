@@ -1,14 +1,26 @@
 'use client';
 
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { KiaHealthSummary } from '@/lib/ai/kia/health/kia-health-summary';
 
 export function KiaBehaviorAnomalies({ anomalies }: { anomalies: KiaHealthSummary['openAnomalies'] }) {
   const router = useRouter();
+  const [errors, setErrors] = useState<Record<string, string>>({});
 
   const ack = async (id: string) => {
-    await fetch(`/api/admin/kia/health/anomalies/${id}/ack`, { method: 'POST' });
-    router.refresh();
+    setErrors((prev) => { const next = { ...prev }; delete next[id]; return next; });
+    try {
+      const res = await fetch(`/api/admin/kia/health/anomalies/${id}/ack`, { method: 'POST' });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setErrors((prev) => ({ ...prev, [id]: data.error ?? 'No se pudo confirmar' }));
+        return;
+      }
+      router.refresh();
+    } catch {
+      setErrors((prev) => ({ ...prev, [id]: 'Error de conexión' }));
+    }
   };
 
   return (
@@ -32,13 +44,18 @@ export function KiaBehaviorAnomalies({ anomalies }: { anomalies: KiaHealthSummar
                 <p className="mt-2 text-sm font-semibold text-[#07111d]">{anomaly.title}</p>
                 <p className="mt-1 text-xs text-[#29384a]">{anomaly.description}</p>
               </div>
-              <button
-                type="button"
-                onClick={() => ack(anomaly.id)}
-                className="shrink-0 rounded-md border border-[#d8cbb5] bg-white px-2 py-1 text-[11px] font-semibold text-[#29384a] hover:border-[#c88b25]"
-              >
-                Ack
-              </button>
+              <div className="flex shrink-0 flex-col items-end gap-1">
+                <button
+                  type="button"
+                  onClick={() => ack(anomaly.id)}
+                  className="rounded-md border border-[#d8cbb5] bg-white px-2 py-1 text-[11px] font-semibold text-[#29384a] hover:border-[#c88b25]"
+                >
+                  Ack
+                </button>
+                {errors[anomaly.id] && (
+                  <span className="text-[10px] text-red-600">{errors[anomaly.id]}</span>
+                )}
+              </div>
             </div>
           </div>
         ))}

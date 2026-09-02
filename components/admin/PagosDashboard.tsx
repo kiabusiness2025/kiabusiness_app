@@ -171,6 +171,7 @@ function LinkCaseModal({ payment, onClose, onLinked }: { payment: UnifiedPayment
   const [cases, setCases] = useState<{id:string;service:string;state:string}[]>([]);
   const [loading, setLoading] = useState(true);
   const [linking, setLinking] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
 
   useState(() => {
     if (!payment.client_id) { setLoading(false); return; }
@@ -182,13 +183,24 @@ function LinkCaseModal({ payment, onClose, onLinked }: { payment: UnifiedPayment
 
   const link = async (caseId: string|null) => {
     setLinking(true);
-    await fetch('/api/admin/pagos/link-case', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ orderId: payment.id, caseId, origin: payment.origin }),
-    });
-    setLinking(false);
-    onLinked(caseId);
+    setLinkError(null);
+    try {
+      const res = await fetch('/api/admin/pagos/link-case', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId: payment.id, caseId, origin: payment.origin }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setLinkError(data.error ?? 'No se pudo vincular el pago');
+        return;
+      }
+      onLinked(caseId);
+    } catch {
+      setLinkError('Error de conexión');
+    } finally {
+      setLinking(false);
+    }
   };
 
   return (
@@ -199,6 +211,9 @@ function LinkCaseModal({ payment, onClose, onLinked }: { payment: UnifiedPayment
           <button type="button" onClick={onClose}><X className="h-4 w-4 text-[#29384a]"/></button>
         </div>
         <div className="p-4 space-y-2">
+          {linkError && (
+            <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-600">{linkError}</p>
+          )}
           {loading ? <p className="py-4 text-center text-sm text-[#29384a]">Cargando...</p> :
            cases.length === 0 ? <p className="py-4 text-center text-sm text-[#29384a]">No hay expedientes para este cliente.</p> :
            cases.map((c) => (

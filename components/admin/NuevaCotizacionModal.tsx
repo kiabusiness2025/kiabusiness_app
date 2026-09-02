@@ -143,8 +143,15 @@ export function NuevaCotizacionModal({ onClose, onCreated }: Props) {
   const deleteTemplate = async (id: string) => {
     setDeletingTemplate(id);
     try {
-      await fetch(`/api/admin/quote-templates/${id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/admin/quote-templates/${id}`, { method: 'DELETE' });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? 'No se pudo eliminar la plantilla');
+        return;
+      }
       setTemplates((prev) => prev.filter((t) => t.id !== id));
+    } catch {
+      setError('Error de conexión');
     } finally {
       setDeletingTemplate(null);
     }

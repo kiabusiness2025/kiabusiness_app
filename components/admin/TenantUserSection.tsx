@@ -49,10 +49,18 @@ export function TenantUserSection({
 
   const remove = async (userId: string) => {
     setRemoving(userId);
+    setError(null);
     try {
-      await fetch(`/api/admin/tenants/${tenantId}/users?userId=${userId}`, { method: 'DELETE' });
+      const res = await fetch(`/api/admin/tenants/${tenantId}/users?userId=${userId}`, { method: 'DELETE' });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? 'No se pudo quitar el usuario');
+        return;
+      }
       setUsers((prev) => prev.filter((u) => u.id !== userId));
       router.refresh();
+    } catch {
+      setError('Error de conexión');
     } finally {
       setRemoving(null);
     }
