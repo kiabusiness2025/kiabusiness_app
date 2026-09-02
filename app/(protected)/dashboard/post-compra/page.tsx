@@ -17,6 +17,7 @@ interface SubscriptionRecord {
 }
 
 interface McpStatus { connected: boolean }
+interface HoldedStatus { connected: boolean }
 
 export default async function PostCompraPage() {
   const cookieStore = await cookies();
@@ -27,9 +28,10 @@ export default async function PostCompraPage() {
   );
   const { data: { user } } = await supabase.auth.getUser();
 
-  const [subsData, mcpData] = await Promise.all([
+  const [subsData, mcpData, holdedStatusData] = await Promise.all([
     fetchWithCookies('/api/subscriptions'),
     fetchWithCookies('/api/integrations/holded/mcp-status'),
+    fetchWithCookies('/api/integrations/holded/status'),
   ]);
 
   const subscriptions: SubscriptionRecord[] = subsData?.subscriptions ?? [];
@@ -53,15 +55,15 @@ export default async function PostCompraPage() {
     return <PostCompraWaiting />;
   }
 
-  // holdedConnected is structurally guaranteed true: the subscription checkout route
-  // returns 409 'holded_required' if no active Holded integration exists, so a
-  // subscription row can only be created after Holded is connected.
+  // Holded ya no es obligatorio para contratar: se comprueba el estado real
+  // en vez de asumirlo (antes el checkout bloqueaba sin Holded conectado).
+  const holdedConnected = !!(holdedStatusData as HoldedStatus | null)?.connected;
   const claudeConnected = !!(mcpData as McpStatus | null)?.connected;
 
   return (
     <PostCompraWizard
       planName={pendingSub!.plan_name}
-      holdedConnected={true}
+      holdedConnected={holdedConnected}
       claudeConnected={claudeConnected}
       mcpLaunchUrl={MCP_LAUNCH_URL}
       userEmail={user?.email ?? ''}

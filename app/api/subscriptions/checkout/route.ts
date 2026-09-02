@@ -75,29 +75,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    let holdedQuery = adminSupabase
-      .from('client_integrations')
-      .select('id, status')
-      .eq('provider', 'holded')
-      .eq('status', 'active')
-      .limit(1);
-
-    if (profile?.active_company_id) {
-      holdedQuery = holdedQuery.or(`client_id.eq.${user.id},company_id.eq.${profile.active_company_id}`);
-    } else {
-      holdedQuery = holdedQuery.eq('client_id', user.id);
-    }
-
-    const { data: holdedIntegrations } = await holdedQuery;
-    const holdedIntegration = holdedIntegrations?.[0] ?? null;
-
-    if (!holdedIntegration) {
-      return NextResponse.json(
-        { error: 'Conecta Holded desde el Panel Cliente antes de contratar un plan mensual.', code: 'holded_required' },
-        { status: 409 }
-      );
-    }
-
+    // Holded es recomendado pero no obligatorio: el cliente puede contratar
+    // el plan y conectar Holded (o pedir la prueba gratuita de 14 días)
+    // despues desde /dashboard/integraciones/holded.
     const stripe = getStripeClient();
     const appUrl = getPublicAppUrl();
 

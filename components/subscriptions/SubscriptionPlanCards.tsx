@@ -47,8 +47,6 @@ async function goToCheckout(priceId: string) {
     window.location.href =
       data.code === 'billing_required'
         ? '/dashboard/perfil?section=billing'
-        : data.code === 'holded_required'
-        ? '/dashboard/integraciones/holded'
         : '/dashboard/perfil';
     return;
   }

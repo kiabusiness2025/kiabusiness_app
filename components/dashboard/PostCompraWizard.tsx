@@ -4,9 +4,13 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { createBrowserClient } from '@supabase/ssr';
 import type { RealtimeChannel } from '@supabase/supabase-js';
+import Link from 'next/link';
 import {
-  CheckCircle2, Loader2, Plug, ArrowRight, AlertTriangle, ExternalLink, Zap,
+  CheckCircle2, Loader2, Plug, ArrowRight, AlertTriangle, ExternalLink, Zap, CalendarClock,
 } from 'lucide-react';
+import { getCalOnboardingUrl } from '@/lib/utils/cal';
+
+const CAL_ONBOARDING_URL = getCalOnboardingUrl();
 
 interface Props {
   planName       : string;
@@ -168,8 +172,17 @@ export default function PostCompraWizard({
               <p className="mt-0.5 text-xs text-[#29384a]/60">
                 {holdedConnected
                   ? 'Tu cuenta de Holded está conectada correctamente.'
-                  : 'Necesario para sincronizar tu contabilidad.'}
+                  : 'Recomendado para sincronizar tu contabilidad — puedes hacerlo ahora o más tarde.'}
               </p>
+              {!holdedConnected && (
+                <Link
+                  href="/dashboard/integraciones/holded"
+                  className="mt-3 inline-flex items-center gap-2 rounded-lg bg-[#07111d] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1a2e45]"
+                >
+                  <Plug className="h-4 w-4" />
+                  Conectar Holded
+                </Link>
+              )}
             </div>
             {holdedConnected && <CheckCircle2 className="h-5 w-5 shrink-0 text-green-500 mt-0.5" />}
           </div>
@@ -230,6 +243,31 @@ export default function PostCompraWizard({
             </div>
           </div>
         </div>
+
+        {/* Onboarding call CTA — independent of Holded/Claude status */}
+        {CAL_ONBOARDING_URL && (
+          <div className="mt-4 flex items-start gap-4 rounded-2xl border border-[#d8cbb5] bg-white p-6 shadow-sm">
+            <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#d7a33a]/15">
+              <CalendarClock className="h-4 w-4 text-[#d7a33a]" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-semibold text-[#07111d]">Reserva tu llamada de onboarding</p>
+              <p className="mt-0.5 text-xs text-[#29384a]/60">
+                15-20 minutos con tu gestor para coordinar la operativa del primer mes.
+              </p>
+              <a
+                href={CAL_ONBOARDING_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-3 inline-flex items-center gap-2 rounded-lg border border-[#d7a33a] px-4 py-2.5 text-sm font-semibold text-[#07111d] transition hover:bg-[#d7a33a]/10"
+              >
+                <CalendarClock className="h-4 w-4" />
+                Reservar hora
+                <ExternalLink className="h-3 w-3 opacity-60" />
+              </a>
+            </div>
+          </div>
+        )}
 
         {/* Error message */}
         {completeError && (
