@@ -36,14 +36,24 @@ export async function GET(request: NextRequest) {
   const admin  = getSupabaseAdmin();
   const now    = new Date();
 
-  // Auto-expire quotes that have passed their expires_at (idempotent cleanup)
-  await admin
+  // Auto-expire quotes that have passed their expires_at (idempotent cleanup).
+  // Admin previously had zero visibility into this — a priced quote a client
+  // was still deciding on would just silently vanish. Now it's reported in
+  // the daily summary below (quotesExpiredToday).
+  let quotesExpiredToday = 0;
+  const { data: expiredQuotes, error: expireError } = await admin
     .from('quotes')
     .update({ status: 'expired' })
     .in('status', ['sent', 'pending'])
     .not('expires_at', 'is', null)
     .lt('expires_at', now.toISOString())
-    .then(() => null, (e: unknown) => console.error('[daily-summary] quote expiry cleanup:', e));
+    .select('id, title, amount_eur');
+
+  if (expireError) {
+    console.error('[daily-summary] quote expiry cleanup:', expireError);
+  } else {
+    quotesExpiredToday = expiredQuotes?.length ?? 0;
+  }
   // ── Appointment reminders: send 24h-ahead email to each confirmed cita ──────
   const tomorrow = new Date(now);
   tomorrow.setDate(tomorrow.getDate() + 1);
@@ -119,7 +129,7 @@ export async function GET(request: NextRequest) {
   // ── 4. Open quotes without response ───────────────────────────────────────
   const { data: openQuotes } = await admin
     .from('quotes')
-    .select('id, title, client_id, amount, created_at')
+    .select('id, title, client_id, amount_eur, created_at')
     .in('status', ['pending', 'sent'])
     .lt('created_at', quoteThresholdDate)
     .order('created_at', { ascending: true })
@@ -140,7 +150,7 @@ export async function GET(request: NextRequest) {
     id: q.id,
     title: q.title ?? 'Presupuesto',
     client: nameMap.get(q.client_id) ?? '—',
-    amount: Number(q.amount ?? 0),
+    amount: Number(q.amount_eur ?? 0),
     daysOpen: Math.floor((now.getTime() - new Date(q.created_at).getTime()) / 86400000),
   }));
 
@@ -191,6 +201,7 @@ export async function GET(request: NextRequest) {
     casesBlocked     : (blockedCases ?? []).map(toCaseRow),
     casesAwaitingDocs: (awaitingDocsCases ?? []).map(toCaseRow),
     quotesOpen,
+    quotesExpiredToday,
     paymentsFailedSubs,
     newLeads24h      : newLeads24h ?? 0,
     newMessages24h   : newMessages24h ?? 0,
