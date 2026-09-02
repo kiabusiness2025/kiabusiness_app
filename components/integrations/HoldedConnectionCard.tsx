@@ -6,6 +6,7 @@ import { CheckCircle2, XCircle, AlertTriangle, Loader2, RefreshCw, Unplug } from
 import { HoldedPermissionStatus, type HoldedPermissions } from './HoldedPermissionStatus';
 import { HoldedApiKeyForm } from './HoldedApiKeyForm';
 import { HoldedConnectionGuide } from './HoldedConnectionGuide';
+import { HoldedTrialRequestForm } from './HoldedTrialRequestForm';
 
 interface Integration {
   id                  : string;
@@ -171,6 +172,17 @@ export function HoldedConnectionCard({ integration: initialIntegration, companyI
             router.refresh();
           }}
         />
+      </div>
+
+      {/* No Holded account yet — request free trial */}
+      <div className="rounded-2xl border border-[#e8dfc8] bg-[#faf9f6] p-5">
+        <p className="mb-1 text-xs font-semibold uppercase tracking-[0.15em] text-[#c88b25]">
+          ¿Todavía no tienes cuenta Holded?
+        </p>
+        <p className="mb-4 text-sm text-[#7a6e5f]">
+          No hace falta tenerla para usar tu panel EXPERT. Pídenos que te abramos una prueba gratuita de 14 días y te avisamos en cuanto esté lista.
+        </p>
+        <HoldedTrialRequestForm />
       </div>
     </div>
   );
