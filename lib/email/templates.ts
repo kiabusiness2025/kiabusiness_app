@@ -203,7 +203,7 @@ export function servicePaymentConfirmed(name: string, amount: number, service: s
         'Revisaremos la viabilidad y te indicaremos si falta algo antes de presentar.',
         'Cuando el expediente esté preparado, te avisaremos para el pago de la tasa oficial si corresponde.'
       ])}
-      ${para('<small style="color:#8899aa;">La tasa administrativa del Ministerio de Justicia no está incluida en este pago y se abonará aparte cuando proceda.</small>')}
+      ${para('<small style="color:#8899aa;">Si tu trámite conlleva una tasa oficial (administración, notaría, tráfico u otro organismo, según el servicio), no está incluida en este pago y se abonará aparte cuando proceda.</small>')}
       ${btn('Escribir por WhatsApp', 'https://wa.me/34669045528')}
     `)
   };
@@ -221,33 +221,6 @@ export function servicePaymentConfirmedAdmin(name: string, email: string, amount
         detail('Importe', `€${amount.toFixed(2)}`)
       )}
       ${btn('Ver en el panel', `${BRAND.appUrl}/admin/pagos`)}
-    `)
-  };
-}
-
-// ── 6. Case status updated ────────────────────────────────────────────────────
-const STATE_LABELS: Record<string, string> = {
-  pendiente_documentacion: 'Pendiente de documentación',
-  en_revision: 'En revisión',
-  en_proceso: 'En proceso',
-  presentado: 'Presentado ante el organismo',
-  finalizado: 'Finalizado'
-};
-
-export function caseStatusUpdated(name: string, service: string, newState: string) {
-  const label = STATE_LABELS[newState] ?? escapeHtml(newState);
-  return {
-    subject: `Actualización de tu expediente: ${label}`,
-    html: base('Estado actualizado', `
-      ${heading('Tu expediente ha avanzado')}
-      ${para(`Hola <strong>${escapeHtml(name)}</strong>,`)}
-      ${para('Queremos informarte de que el estado de tu expediente ha sido actualizado.')}
-      ${table(
-        detail('Servicio', escapeHtml(service)),
-        detail('Nuevo estado', `<strong style="color:#c88b25;">${label}</strong>`)
-      )}
-      ${para('Puedes consultar todos los detalles desde tu área privada.')}
-      ${btn('Ver mi expediente', `${BRAND.appUrl}/dashboard/expedientes`)}
     `)
   };
 }
@@ -1041,25 +1014,6 @@ export function caseNewMessageFromClient(clientName: string, service: string, pr
   };
 }
 
-// ── Cita: solicitud recibida (cliente) ──────────────────────────────────────
-export function citaRequested(name: string, service: string, preferredDate: string, preferredTime: string) {
-  return {
-    subject: `Solicitud de cita recibida — EXPERT`,
-    html: base('Solicitud de cita recibida', `
-      ${heading('¡Solicitud recibida!')}
-      ${para(`Hola <strong>${escapeHtml(name)}</strong>,`)}
-      ${para('Hemos recibido tu solicitud de cita. La revisaremos y te confirmaremos el día y la hora lo antes posible, normalmente en menos de 24 horas hábiles.')}
-      ${table(
-        detail('Servicio', escapeHtml(service)),
-        detail('Fecha preferida', escapeHtml(preferredDate)),
-        detail('Franja horaria', escapeHtml(preferredTime))
-      )}
-      ${para('Si necesitas cambiar algo o tienes alguna urgencia, responde a este email directamente.')}
-      ${btn('Ver mi área privada', `${BRAND.appUrl}/dashboard`)}
-    `)
-  };
-}
-
 // ── Cita: confirmación (cliente) ─────────────────────────────────────────────
 export function citaConfirmed(
   name: string,
@@ -1082,37 +1036,6 @@ export function citaConfirmed(
       )}
       ${meetingUrl ? btn('Unirme a la reunión', meetingUrl) : ''}
       ${para('Si necesitas cancelar o reagendar, responde a este email con al menos 24 horas de antelación.')}
-    `)
-  };
-}
-
-// ── Cita: notificación al admin ──────────────────────────────────────────────
-export function citaRequestAdmin(params: {
-  name: string;
-  email: string;
-  phone?: string | null;
-  service: string;
-  preferredDate: string;
-  preferredTime: string;
-  notes?: string | null;
-  appointmentId: string;
-}) {
-  const safeEmail = escapeHtml(params.email);
-  return {
-    subject: `Nueva solicitud de cita — ${escapeHtml(params.name)}`,
-    html: base('Nueva solicitud de cita', `
-      ${heading('Nueva solicitud de cita')}
-      ${para('Se ha recibido una nueva solicitud de cita desde el sitio web:')}
-      ${table(
-        detail('Nombre', escapeHtml(params.name)),
-        detail('Email', `<a href="mailto:${safeEmail}" style="color:#c88b25;">${safeEmail}</a>`),
-        ...(params.phone ? [detail('Teléfono', escapeHtml(params.phone))] : []),
-        detail('Servicio', escapeHtml(params.service)),
-        detail('Fecha preferida', escapeHtml(params.preferredDate)),
-        detail('Franja', escapeHtml(params.preferredTime)),
-        ...(params.notes ? [detail('Notas', escapeHtml(params.notes))] : [])
-      )}
-      ${btn('Gestionar cita', `${BRAND.appUrl}/admin/citas`)}
     `)
   };
 }
@@ -1155,6 +1078,7 @@ export interface DailySummaryData {
   paymentsFailedSubs: Array<{ client: string; plan: string }>;
   newLeads24h      : number;
   newMessages24h   : number;
+  waNeedsReview24h : number;
   holdedJobsFailed : number;
 }
 
@@ -1230,6 +1154,7 @@ export function dailyAdminSummary(data: DailySummaryData) {
       ${[
         { label: 'Leads nuevos 24h', value: data.newLeads24h, color: data.newLeads24h > 0 ? '#c88b25' : '#29384a' },
         { label: 'Mensajes nuevos 24h', value: data.newMessages24h, color: data.newMessages24h > 0 ? '#c88b25' : '#29384a' },
+        { label: 'WhatsApp sin resolver', value: data.waNeedsReview24h, color: data.waNeedsReview24h > 0 ? '#dc2626' : '#29384a' },
         { label: 'Presupuestos caducados hoy', value: data.quotesExpiredToday, color: data.quotesExpiredToday > 0 ? '#dc2626' : '#29384a' },
         { label: 'Syncs Holded fallidos', value: data.holdedJobsFailed, color: data.holdedJobsFailed > 0 ? '#dc2626' : '#29384a' },
       ].map((kpi) => `

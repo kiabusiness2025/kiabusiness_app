@@ -189,6 +189,16 @@ export async function GET(request: NextRequest) {
     .eq('direction', 'inbound')
     .gte('created_at', since24h);
 
+  // Conversations Kia flagged as needing a human (stuck loop / no AI reply /
+  // explicit escalation) — real-time push already fires when this happens,
+  // this is just a safety net in case that was missed or push is disabled.
+  const { count: waNeedsReview24h } = await admin
+    .from('whatsapp_conversations')
+    .select('id', { count: 'exact', head: true })
+    .eq('direction', 'inbound')
+    .eq('needs_review', true)
+    .gte('created_at', since24h);
+
   // ── 8. Failed Holded sync jobs ─────────────────────────────────────────────
   const { count: holdedJobsFailed } = await admin
     .from('holded_sync_jobs')
@@ -205,6 +215,7 @@ export async function GET(request: NextRequest) {
     paymentsFailedSubs,
     newLeads24h      : newLeads24h ?? 0,
     newMessages24h   : newMessages24h ?? 0,
+    waNeedsReview24h : waNeedsReview24h ?? 0,
     holdedJobsFailed : holdedJobsFailed ?? 0,
   };
 

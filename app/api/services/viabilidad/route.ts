@@ -7,6 +7,7 @@ import { getResendClient } from '@/lib/integrations/resend';
 import { getCatalogService } from '@/lib/utils/catalog';
 import { verifyRecaptchaToken } from '@/lib/utils/recaptcha';
 import { checkRateLimit, checkSpam, getClientIp } from '@/lib/utils/spam-guard';
+import { notifyAdmins } from '@/lib/integrations/push';
 
 const bodySchema = z.object({
   serviceSlug: z.string().min(1),
@@ -136,6 +137,18 @@ export async function POST(request: NextRequest) {
       }
     } catch (emailErr) {
       console.error('[viabilidad] email error:', emailErr);
+    }
+
+    // Nobody previously found out about a lead that wasn't clearly viable
+    // (or was flagged for escalation) unless they clicked through the CTA
+    // in their own email — no admin view reads viability_assessments today.
+    if (viability.result !== 'viable' || viability.escalate) {
+      notifyAdmins({
+        title: `${viability.result === 'no_viable' ? '🔴' : '🟡'} Viabilidad — ${body.clientName}`,
+        body:  `${check.serviceName} · ${viability.result}${viability.escalate ? ' · requiere seguimiento' : ''}`,
+        url:   '/admin',
+        tag:   `viability-${assessment?.id ?? body.clientEmail}`,
+      }).catch(() => {});
     }
 
     return NextResponse.json({

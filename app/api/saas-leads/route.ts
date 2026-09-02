@@ -5,6 +5,7 @@ import { getSupabaseAdmin } from '@/lib/integrations/supabase';
 import { saasLeadSchema } from '@/lib/schemas/saas-lead';
 import { verifyRecaptchaToken } from '@/lib/utils/recaptcha';
 import { checkSpam, checkRateLimit, getClientIp } from '@/lib/utils/spam-guard';
+import { notifyAdmins } from '@/lib/integrations/push';
 
 function parseRecipients(value: string) {
   return value
@@ -74,21 +75,29 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'No se pudo registrar la solicitud.' }, { status: 500 });
     }
 
+    // Lead is already saved — an email hiccup here must not turn into a 500
+    // for a visitor whose submission actually succeeded.
     const adminRecipients = parseRecipients(process.env.ADMIN_EMAILS ?? 'info@expertconsulting.es');
-    await Promise.all([
-      sendEmail({
-        to: adminRecipients,
-        eventType: 'saas_lead.received',
-        ...saasLeadReceivedAdmin(input),
-        metadata: { source: input.source, email: input.email, company_name: input.companyName }
-      }),
-      sendEmail({
-        to: input.email,
-        eventType: 'saas_lead.autoreply',
-        ...saasLeadAutoReply(input.name),
-        metadata: { source: input.source }
-      })
-    ]);
+    sendEmail({
+      to: adminRecipients,
+      eventType: 'saas_lead.received',
+      ...saasLeadReceivedAdmin(input),
+      metadata: { source: input.source, email: input.email, company_name: input.companyName }
+    }).catch((err) => console.error('[saas-leads] admin email failed:', err));
+
+    sendEmail({
+      to: input.email,
+      eventType: 'saas_lead.autoreply',
+      ...saasLeadAutoReply(input.name),
+      metadata: { source: input.source }
+    }).catch((err) => console.error('[saas-leads] autoreply email failed:', err));
+
+    notifyAdmins({
+      title: `🚀 Lead SaaS — ${input.name}`,
+      body:  input.companyName,
+      url:   '/admin/saas-leads',
+      tag:   `saas-lead-${input.email}`,
+    }).catch(() => {});
 
     return NextResponse.json({ ok: true });
   } catch (error) {

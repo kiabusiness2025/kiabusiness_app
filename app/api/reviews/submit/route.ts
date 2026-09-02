@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/integrations/supabase';
 import { checkRateLimit, getClientIp } from '@/lib/utils/spam-guard';
+import { notifyAdmins } from '@/lib/integrations/push';
 
 const REVIEW_TOKEN_RE = /^[a-f0-9]{64}$/i;
 const MAX_COMMENT_LENGTH = 800;
@@ -86,6 +87,14 @@ export async function POST(request: NextRequest) {
 
     // Invalidate token by deleting the request row
     await admin.from('review_requests').delete().eq('id', req.id);
+
+    const isLowRating = parsedRating <= 2;
+    notifyAdmins({
+      title: `${isLowRating ? '⚠️' : '⭐'} Nueva reseña — ${parsedRating}/5`,
+      body:  `${caseData?.service ?? 'Servicio'}${cleanedComment ? `: "${cleanedComment.slice(0, 80)}"` : ''}`,
+      url:   '/admin/resenas',
+      tag:   `review-${req.id}`,
+    }).catch(() => {});
 
     return NextResponse.json({ ok: true });
   } catch (err) {

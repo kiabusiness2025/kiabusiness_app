@@ -1820,6 +1820,12 @@ async function _disabledPost(request: NextRequest) {
             .eq('phone_number', from)
             .eq('direction', 'inbound')
             .is('read_at', null);
+          notifyAdmins({
+            title: `🔁 Kia se repite — ${updatedSession.name ?? from}`,
+            body:  'Conversación cerrada automáticamente, revisar manualmente',
+            url:   '/admin/whatsapp',
+            tag:   `wa-stuck-${from}`,
+          }).catch(() => {});
           await persistSessionUpdates(admin, from, {
             ...updatesWithLanguage,
             data: {
@@ -1891,6 +1897,12 @@ async function _disabledPost(request: NextRequest) {
             .eq('phone_number', from)
             .eq('direction', 'inbound')
             .is('read_at', null);
+          notifyAdmins({
+            title: `⚠️ Kia sin respuesta — ${updatedSession.name ?? from}`,
+            body:  'La IA no generó ninguna respuesta a este mensaje',
+            url:   '/admin/whatsapp',
+            tag:   `wa-noreply-${from}`,
+          }).catch(() => {});
         }
       }
 
