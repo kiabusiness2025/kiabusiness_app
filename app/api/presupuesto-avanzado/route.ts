@@ -5,6 +5,7 @@ import { sendEmail } from '@/lib/email/send';
 import { presupuestoAvanzadoRequested, presupuestoAvanzadoAdmin } from '@/lib/email/templates';
 import { verifyRecaptchaToken } from '@/lib/utils/recaptcha';
 import { checkSpam, checkRateLimit, getClientIp } from '@/lib/utils/spam-guard';
+import { notifyAdmins } from '@/lib/integrations/push';
 
 const schema = z.object({
   hp_url: z.string().optional(),
@@ -97,33 +98,41 @@ export async function POST(request: NextRequest) {
     const adminEmails = (process.env.ADMIN_EMAILS ?? 'info@expertconsulting.es')
       .split(',').map((e) => e.trim()).filter(Boolean);
 
-    await Promise.all([
-      sendEmail({
-        to: d.email,
-        eventType: 'presupuesto_avanzado.requested',
-        ...presupuestoAvanzadoRequested(d.name, d.company_name),
-        metadata: { lead_id: lead.id }
+    // Lead is already saved — an email hiccup here must not surface as a 500
+    // to the visitor (their submission already succeeded).
+    sendEmail({
+      to: d.email,
+      eventType: 'presupuesto_avanzado.requested',
+      ...presupuestoAvanzadoRequested(d.name, d.company_name),
+      metadata: { lead_id: lead.id }
+    }).catch((err) => console.error('[presupuesto-avanzado] client email failed:', err));
+
+    sendEmail({
+      to: adminEmails,
+      eventType: 'presupuesto_avanzado.admin',
+      ...presupuestoAvanzadoAdmin({
+        name: d.name,
+        email: d.email,
+        phone: d.phone,
+        companyName: d.company_name,
+        companyType: d.company_type,
+        taxId: d.tax_id,
+        employees: d.employees,
+        annualBilling: d.annual_billing,
+        currentSoftware: d.current_software,
+        urgency: d.urgency,
+        services: d.services,
+        message: d.message
       }),
-      sendEmail({
-        to: adminEmails,
-        eventType: 'presupuesto_avanzado.admin',
-        ...presupuestoAvanzadoAdmin({
-          name: d.name,
-          email: d.email,
-          phone: d.phone,
-          companyName: d.company_name,
-          companyType: d.company_type,
-          taxId: d.tax_id,
-          employees: d.employees,
-          annualBilling: d.annual_billing,
-          currentSoftware: d.current_software,
-          urgency: d.urgency,
-          services: d.services,
-          message: d.message
-        }),
-        metadata: { lead_id: lead.id }
-      })
-    ]);
+      metadata: { lead_id: lead.id }
+    }).catch((err) => console.error('[presupuesto-avanzado] admin email failed:', err));
+
+    notifyAdmins({
+      title: `💼 Presupuesto avanzado — ${d.name}`,
+      body: d.company_name,
+      url: '/admin',
+      tag: `presupuesto-avanzado-${lead.id}`,
+    }).catch(() => {});
 
     return NextResponse.json({ ok: true });
   } catch (err) {
