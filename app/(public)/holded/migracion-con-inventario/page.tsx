@@ -191,14 +191,12 @@ export default function MigracionConInventarioPage() {
                 <ArrowRight className="h-4 w-4" />
                 Preparar contratación — 1.199 € + IVA
               </Link>
-              <a
-                href="https://www.holded.com/es/precios"
-                target="_blank"
-                rel="noopener noreferrer"
+              <Link
+                href="/planes/gratuito"
                 className="inline-flex min-h-12 items-center gap-2 border border-[#D4A017]/60 px-6 py-3.5 text-sm font-bold uppercase tracking-wide text-[#F8F6F1] transition hover:bg-[#D4A017]/10"
               >
                 Solicitar prueba Holded 14 días
-              </a>
+              </Link>
               <HoldedCalendlyButton className="inline-flex min-h-12 items-center gap-2 border border-white/20 px-6 py-3.5 text-sm font-bold uppercase tracking-wide text-[#F8F6F1]/80 transition hover:bg-white/5">
                 <Phone className="h-4 w-4" />
                 Llamada 15 min

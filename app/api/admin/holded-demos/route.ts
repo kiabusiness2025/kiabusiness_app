@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient, getSupabaseAdmin } from '@/lib/integrations/supabase';
 import { sendEmail } from '@/lib/email/send';
-import { holdedDemoActivated, holdedOnboardingDone } from '@/lib/email/templates';
+import { holdedDemoActivated, holdedOnboardingDone, holdedTrainingDone, holdedDemoConverted } from '@/lib/email/templates';
 import { getPublicAppUrl } from '@/lib/utils/app-url';
 
 const HOLDED_HELP_URL = `${getPublicAppUrl()}/holded/pack-starter`;
@@ -97,6 +97,24 @@ export async function PATCH(request: NextRequest) {
         to: demo.email,
         eventType: 'holded_demo.onboarding_done',
         ...holdedOnboardingDone(demo.name, CAL_FORMACION),
+        metadata: { demo_id: id }
+      });
+    }
+
+    if (newStatus === 'training_done' && demo.status === 'onboarding_done') {
+      await sendEmail({
+        to: demo.email,
+        eventType: 'holded_demo.training_done',
+        ...holdedTrainingDone(demo.name),
+        metadata: { demo_id: id }
+      });
+    }
+
+    if (newStatus === 'converted' && demo.status !== 'converted') {
+      await sendEmail({
+        to: demo.email,
+        eventType: 'holded_demo.converted',
+        ...holdedDemoConverted(demo.name),
         metadata: { demo_id: id }
       });
     }

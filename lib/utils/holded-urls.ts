@@ -5,13 +5,19 @@
 // Next's <Link>/<a href> then resolves as a path relative to the current
 // origin (e.g. expertconsulting.es/%EF%BB%BFhttps:/www.holded.com/es).
 
+import { absoluteAppUrl } from './app-url';
+
 function cleanUrl(value: string | undefined, fallback: string): string {
   const cleaned = value?.replace(/^﻿/, '').trim();
   return cleaned || fallback;
 }
 
+// Defaults to EXPERT's own trial-request page (/planes/gratuito), not
+// holded.com directly — a direct link sends the prospect through Holded's
+// own signup and loses the lead (and EXPERT's partner-activated trial)
+// entirely. Still overridable via env if that's ever intentional.
 export function getHoldedTrialUrl(): string {
-  return cleanUrl(process.env.NEXT_PUBLIC_HOLDED_TRIAL_URL, 'https://www.holded.com/es');
+  return cleanUrl(process.env.NEXT_PUBLIC_HOLDED_TRIAL_URL, absoluteAppUrl('/planes/gratuito'));
 }
 
 export function getHoldedApiDocsUrl(): string {

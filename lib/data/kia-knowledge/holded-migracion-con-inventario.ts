@@ -157,7 +157,7 @@ export const holdedMigracionConInventarioKnowledge = {
   officialSources: [
     { label: 'Holded Academy (ayuda oficial)',       url: 'https://help.holded.com/es/' },
     { label: 'Módulo de inventario en Holded',       url: 'https://help.holded.com/es/articles/3244155' },
-    { label: 'Prueba gratuita Holded 14 días',       url: 'https://www.holded.com/es/precios' },
+    { label: 'Prueba gratuita Holded 14 días',       url: 'https://expertconsulting.es/planes/gratuito' },
     { label: 'EXPERT — Holded Solution Partner',     url: 'https://expertconsulting.es/holded' },
   ],
 } as const;
