@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Check, ArrowLeft } from 'lucide-react';
 import { Breadcrumb } from '@/components/site/Breadcrumb';
@@ -33,15 +34,49 @@ const serviceCategories = [
       { id: 'constitucion', name: 'Constitución de empresa', description: 'Creación de SL, SA u otras formas societarias' },
       { id: 'contabilidad', name: 'Asesoría contable y fiscal', description: 'Contabilidad, impuestos y gestión empresarial' }
     ]
+  },
+  {
+    id: 'trafico',
+    title: 'Tráfico y Capitanía Marítima',
+    services: [
+      { id: 'transferencia-matriculacion', name: 'Transferencia o matriculación de vehículo', description: 'Cambio de titular, primera matriculación o duplicados' },
+      { id: 'embarcaciones', name: 'Trámites de embarcaciones', description: 'Matriculación, transferencia y gestiones ante Capitanía Marítima' }
+    ]
+  },
+  {
+    id: 'notaria',
+    title: 'Notaría y Propiedades',
+    services: [
+      { id: 'compraventa-inmueble', name: 'Compraventa de inmueble', description: 'Soporte fiscal y documental en la compraventa de vivienda o local' },
+      { id: 'herencia-sucesion', name: 'Herencia y sucesión', description: 'Declaración, liquidación y adjudicación de herencias' },
+      { id: 'donacion-hipoteca', name: 'Donación o cancelación de hipoteca', description: 'Donación de bienes o cancelación registral de hipoteca' }
+    ]
+  },
+  {
+    id: 'formacion',
+    title: 'Formación',
+    services: [
+      { id: 'formacion-fiscal-contable', name: 'Formación fiscal y contable', description: 'IRPF, IVA, cierre contable y obligaciones tributarias' },
+      { id: 'formacion-laboral-rrhh', name: 'Formación laboral y RRHH', description: 'Contratos, nóminas y gestión de recursos humanos' },
+      { id: 'formacion-holded', name: 'Formación en Holded', description: 'Uso práctico de Holded para tu negocio' }
+    ]
   }
 ];
 
 export function SolicitudPresupuestoForm() {
+  const searchParams = useSearchParams();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [selectedServices, setSelectedServices] = useState<string[]>([]);
-  const [description, setDescription] = useState('');
+  // Si llegan desde la ficha de un servicio concreto (vía ?servicio=), lo
+  // reflejamos en la descripción — muchos servicios del catálogo (tráfico,
+  // notaría, formación...) no tienen checkout directo y su único camino es
+  // este formulario, así que sin esto se perdía el contexto de qué querían.
+  const [description, setDescription] = useState(() => {
+    const servicio = searchParams.get('servicio');
+    return servicio ? `Servicio de interés: ${servicio}` : '';
+  });
   const [hp, setHp] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);

@@ -191,7 +191,7 @@ export default async function ServicioDetallePage({
               />
             ) : (
               <Link
-                href="/solicitar-presupuesto"
+                href={`/solicitar-presupuesto?servicio=${encodeURIComponent(service.name)}`}
                 className="inline-flex min-h-12 items-center justify-center rounded-xl bg-[#D4A017] px-8 py-3 text-sm font-bold text-[#0D1B2A] shadow-lg shadow-[#D4A017]/20 transition hover:bg-[#F2C14E]"
               >
                 Solicitar presupuesto
@@ -473,7 +473,7 @@ export default async function ServicioDetallePage({
                   />
                 ) : (
                   <Link
-                    href="/solicitar-presupuesto"
+                    href={`/solicitar-presupuesto?servicio=${encodeURIComponent(service.name)}`}
                     className="block w-full rounded-xl bg-[#D4A017] px-4 py-2.5 text-center text-sm font-bold text-[#0D1B2A] shadow-md shadow-[#D4A017]/20 transition hover:bg-[#F2C14E]"
                   >
                     Solicitar presupuesto
