@@ -5,6 +5,7 @@ import { sendEmail } from '@/lib/email/send';
 import { holdedDemoRequested, holdedDemoRequestAdmin } from '@/lib/email/templates';
 import { verifyRecaptchaToken } from '@/lib/utils/recaptcha';
 import { checkSpam, checkRateLimit, getClientIp } from '@/lib/utils/spam-guard';
+import { notifyAdmins } from '@/lib/integrations/push';
 
 const schema = z.object({
   hp_url: z.string().optional(),
@@ -117,6 +118,13 @@ export async function POST(request: NextRequest) {
       }),
       metadata: { demo_id: demo.id }
     }).catch((err) => console.error('[holded-demo] admin email failed:', err));
+
+    notifyAdmins({
+      title: `🎁 Solicitud prueba Holded — ${d.name}`,
+      body: d.company_name,
+      url: '/admin/holded-demos',
+      tag: `holded-demo-${demo.id}`,
+    }).catch(() => {});
 
     return NextResponse.json({ ok: true });
   } catch (err) {
