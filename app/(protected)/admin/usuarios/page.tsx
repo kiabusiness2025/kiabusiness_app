@@ -2,17 +2,21 @@ import { Users } from 'lucide-react';
 import { fetchWithCookies } from '@/lib/utils/server-fetch';
 import { AdminUsersTable, type AdminUser } from '@/components/admin/AdminUsersTable';
 
-async function getUsers(): Promise<AdminUser[]> {
-  const data = await fetchWithCookies<{ users: AdminUser[] }>('/api/admin/users');
-  return data?.users ?? [];
+interface UsersResponse {
+  users: AdminUser[];
+  total: number;
+  counts: { admins: number; clients: number; inactive: number };
+}
+
+async function getUsers(): Promise<UsersResponse> {
+  // IMP-040: primera pagina server-rendered (25 filas); el resto de paginas,
+  // busqueda y filtros se cargan desde AdminUsersTable via fetch al cliente.
+  const data = await fetchWithCookies<UsersResponse>('/api/admin/users?page=1&pageSize=25');
+  return data ?? { users: [], total: 0, counts: { admins: 0, clients: 0, inactive: 0 } };
 }
 
 export default async function AdminUsersPage() {
-  const users = await getUsers();
-
-  const admins = users.filter((u) => u.role === 'admin').length;
-  const clients = users.filter((u) => u.role === 'client').length;
-  const inactive = users.filter((u) => u.status === 'inactive').length;
+  const { users, total, counts } = await getUsers();
 
   return (
     <main className="min-h-screen bg-[#f8f4eb] py-8">
@@ -27,15 +31,15 @@ export default async function AdminUsersPage() {
             </h1>
           </div>
           <div className="flex items-center gap-5 text-sm text-[#29384a]">
-            <span><strong className="font-serif text-xl font-bold text-[#07111d]">{clients}</strong> clientes</span>
-            <span><strong className="font-serif text-xl font-bold text-[#07111d]">{admins}</strong> admins</span>
-            {inactive > 0 && (
-              <span className="text-xs text-gray-500"><strong>{inactive}</strong> inactivos</span>
+            <span><strong className="font-serif text-xl font-bold text-[#07111d]">{counts.clients}</strong> clientes</span>
+            <span><strong className="font-serif text-xl font-bold text-[#07111d]">{counts.admins}</strong> admins</span>
+            {counts.inactive > 0 && (
+              <span className="text-xs text-gray-500"><strong>{counts.inactive}</strong> inactivos</span>
             )}
           </div>
         </div>
 
-        <AdminUsersTable initialUsers={users} />
+        <AdminUsersTable initialUsers={users} initialTotal={total} initialCounts={counts} />
       </div>
     </main>
   );

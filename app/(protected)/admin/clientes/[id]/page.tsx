@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
   ArrowLeft, Building2, Calendar, CheckCheck, CreditCard,
@@ -129,6 +129,7 @@ function ExternalId({ value }: { value: string | null }) {
 export default function ClientePage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [data, setData] = useState<ClientData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -154,7 +155,10 @@ export default function ClientePage() {
   const [showWa, setShowWa] = useState(false);
   const [integrationBusy, setIntegrationBusy] = useState<string | null>(null);
   const [integrationError, setIntegrationError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'resumen' | 'timeline' | 'documentos'>('resumen');
+  const initialTab = searchParams.get('tab');
+  const [activeTab, setActiveTab] = useState<'resumen' | 'timeline' | 'documentos'>(
+    initialTab === 'timeline' || initialTab === 'documentos' ? initialTab : 'resumen'
+  );
   const [timeline, setTimeline] = useState<TimelineEvent[]>([]);
   const [timelineLoading, setTimelineLoading] = useState(false);
   const [documents, setDocuments] = useState<{ id: string; service: string; state: string; docs: { id: string; original_name: string; state: string; downloadUrl: string | null; created_at: string }[] }[]>([]);

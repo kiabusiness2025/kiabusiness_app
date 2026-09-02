@@ -1,9 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
-  BadgeCheck, Building2, Calendar, CreditCard, ExternalLink, FolderOpen, Mail,
+  BadgeCheck, Building2, Calendar, Clock, CreditCard, ExternalLink, FolderOpen, Mail,
   Edit2, MessageSquare, Phone, Plus, RefreshCw, Search, Trash2, Users,
   X, ChevronDown, ChevronUp, ChevronsUpDown, UserCircle2,
 } from 'lucide-react';
@@ -82,16 +82,6 @@ function legalFormLabel(value: string | null) {
   return FORMAS_JURIDICAS.find((form) => form.value === value)?.label ?? value ?? '—';
 }
 
-function planKey(value: string | null) {
-  const label = value ? (PLAN_LABEL[value] ?? value).toLowerCase() : '';
-  if (!label) return 'none';
-  if (label.includes('supervisi')) return 'supervision';
-  if (label.includes('avanzado')) return 'avanzado';
-  if (label.includes('colaborativo')) return 'colaborativo';
-  if (label.includes('personalizado')) return 'personalizado';
-  return value ?? 'none';
-}
-
 function fmt(d: string | null) {
   if (!d) return '—';
   return new Date(d).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: '2-digit' });
@@ -128,7 +118,12 @@ function Initials({ name, email }: { name: string | null; email: string }) {
 // ── Modal: Nueva persona ──────────────────────────────────────────────────────
 
 function NuevaPersonaModal({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
-  const [form, setForm] = useState({ fullName: '', email: '', phone: '', taxId: '' });
+  // Por defecto se envia invitacion por email: sin esto, el cliente queda
+  // creado en la base de datos pero sin ninguna forma de acceder (sin
+  // password, sin magic link, sin aviso) — nadie se entera de que su cuenta
+  // existe. "Crear sin enviar email" sigue disponible para cuando el admin
+  // va a contactar al cliente el mismo por otro canal.
+  const [form, setForm] = useState({ fullName: '', email: '', phone: '', taxId: '', mode: 'invite_email' as 'invite_email' | 'admin_fill' });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const firstRef = useRef<HTMLInputElement>(null);
@@ -149,7 +144,7 @@ function NuevaPersonaModal({ onClose, onCreated }: { onClose: () => void; onCrea
           fullName: form.fullName || undefined,
           phone: form.phone || undefined,
           taxId: form.taxId || undefined,
-          mode: 'admin_fill',
+          mode: form.mode,
         }),
       });
       const data = await res.json();
@@ -195,12 +190,23 @@ function NuevaPersonaModal({ onClose, onCreated }: { onClose: () => void; onCrea
                 ref={ref as React.RefObject<HTMLInputElement> | undefined}
                 type={type}
                 value={form[key as keyof typeof form]}
-                onChange={(e) => set(key as keyof typeof form, e.target.value)}
+  onChange={(e) => set(key as keyof typeof form, e.target.value)}
                 placeholder={placeholder}
                 className="w-full rounded-xl border border-[#d8cbb5] px-3 py-2 text-sm outline-none focus:border-[#d7a33a]"
               />
             </label>
           ))}
+          <label className="block">
+            <span className="mb-1 block text-xs font-semibold text-[#29384a]">Acceso</span>
+            <select
+              value={form.mode}
+              onChange={(e) => set('mode', e.target.value)}
+              className="w-full rounded-xl border border-[#d8cbb5] px-3 py-2 text-sm outline-none focus:border-[#d7a33a]"
+            >
+              <option value="invite_email">Enviar invitación por email</option>
+              <option value="admin_fill">Crear sin enviar email</option>
+            </select>
+          </label>
         </div>
 
         <div className="mt-5 flex gap-2">
@@ -212,7 +218,7 @@ function NuevaPersonaModal({ onClose, onCreated }: { onClose: () => void; onCrea
             disabled={loading}
             className="flex-1 rounded-xl bg-[#07111d] py-2 text-sm font-bold text-white transition hover:bg-[#1a2d42] disabled:opacity-50"
           >
-            {loading ? 'Creando…' : 'Crear persona'}
+            {loading ? 'Creando…' : form.mode === 'invite_email' ? 'Invitar' : 'Crear'}
           </button>
         </div>
       </form>
@@ -519,15 +525,22 @@ function AsignarPersonaModal({ company, onClose, onAssigned }: {
     return () => clearTimeout(t);
   }, [query]);
 
+  const [assignError, setAssignError] = useState<string | null>(null);
+
   const assign = async (profileId: string) => {
     setAssigning(true);
+    setAssignError(null);
     try {
-      await fetch('/api/admin/users/companies', {
+      const res = await fetch('/api/admin/users/companies', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId: profileId, companyId: company.id }),
       });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { setAssignError(data.error ?? 'No se pudo asignar la persona'); return; }
       onAssigned();
+    } catch {
+      setAssignError('Error de conexión');
     } finally {
       setAssigning(false);
     }
@@ -556,6 +569,10 @@ function AsignarPersonaModal({ company, onClose, onAssigned }: {
             className="w-full rounded-xl border border-[#d8cbb5] py-2 pl-9 pr-3 text-sm outline-none focus:border-[#d7a33a]"
           />
         </div>
+
+        {assignError && (
+          <p className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{assignError}</p>
+        )}
 
         <div className="max-h-60 overflow-y-auto space-y-1">
           {loading && <p className="py-4 text-center text-sm text-[#9ca3af]">Buscando…</p>}
@@ -588,6 +605,7 @@ function AsignarPersonaModal({ company, onClose, onAssigned }: {
 
 function DeleteConfirm({ label, onConfirm, onClose }: { label: string; onConfirm: () => Promise<void>; onClose: () => void }) {
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
       <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
@@ -595,6 +613,9 @@ function DeleteConfirm({ label, onConfirm, onClose }: { label: string; onConfirm
         <p className="mb-5 text-sm text-[#29384a]">
           Se desactivará <strong>{label}</strong>. Esta acción se puede revertir.
         </p>
+        {error && (
+          <p className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>
+        )}
         <div className="flex gap-2">
           <button type="button" onClick={onClose} className="flex-1 rounded-xl border border-[#d8cbb5] py-2 text-sm font-semibold text-[#29384a] hover:border-[#c88b25]">
             Cancelar
@@ -602,7 +623,17 @@ function DeleteConfirm({ label, onConfirm, onClose }: { label: string; onConfirm
           <button
             type="button"
             disabled={loading}
-            onClick={async () => { setLoading(true); await onConfirm(); setLoading(false); }}
+            onClick={async () => {
+              setLoading(true);
+              setError(null);
+              try {
+                await onConfirm();
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'No se pudo completar la acción');
+              } finally {
+                setLoading(false);
+              }
+            }}
             className="flex-1 rounded-xl bg-red-600 py-2 text-sm font-bold text-white transition hover:bg-red-700 disabled:opacity-50"
           >
             {loading ? 'Desactivando…' : 'Desactivar'}
@@ -615,11 +646,19 @@ function DeleteConfirm({ label, onConfirm, onClose }: { label: string; onConfirm
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 
+const PAGE_SIZE = 25;
+// IMP-040: columnas calculadas por enriquecimiento solo se pueden ordenar
+// dentro de la pagina actual — misma limitacion documentada en el endpoint.
+const CLIENT_ONLY_SORT_KEYS = new Set<SortKey>(['totalCases', 'activeCases', 'plan']);
+
 export default function AdminClientesPage() {
   const [tab, setTab] = useState<'personas' | 'empresas'>('personas');
 
-  // Personas state
+  // Personas state (paginado server-side — IMP-040)
   const [personas, setPersonas] = useState<Persona[]>([]);
+  const [totalPersonas, setTotalPersonas] = useState(0);
+  const [personaCounts, setPersonaCounts] = useState({ total: 0, withSub: 0, withCases: 0 });
+  const [pageP, setPageP] = useState(1);
   const [loadingP, setLoadingP] = useState(true);
   const [searchP, setSearchP] = useState('');
   const [filterPlan, setFilterPlan] = useState('all');
@@ -641,16 +680,38 @@ export default function AdminClientesPage() {
   const [editEmpresa, setEditEmpresa] = useState<Empresa | null>(null);
   const [deleteEmpresa, setDeleteEmpresa] = useState<Empresa | null>(null);
 
+  // Guard contra condiciones de carrera (ver mismo patron en AdminUsersTable).
+  const requestIdRefP = useRef(0);
+
   const loadPersonas = useCallback(async () => {
+    const requestId = ++requestIdRefP.current;
     setLoadingP(true);
     try {
-      const res = await fetch('/api/admin/clientes', { cache: 'no-store' });
+      const params = new URLSearchParams({
+        page: String(pageP),
+        pageSize: String(PAGE_SIZE),
+        q: searchP,
+        plan: filterPlan,
+        active: filterActive,
+        sort: sortKeyP,
+        dir: sortDirP,
+      });
+      const res = await fetch(`/api/admin/clientes?${params}`, { cache: 'no-store' });
       const data = await res.json();
+      if (requestId !== requestIdRefP.current) return; // respuesta obsoleta
       setPersonas(data.clients ?? []);
+      const newTotal = data.total ?? 0;
+      setTotalPersonas(newTotal);
+      if (data.counts) setPersonaCounts(data.counts);
+      // Si una accion (eliminar, filtro, etc.) dejo la pagina actual fuera
+      // de rango, vuelve a una pagina valida — dispara un refetch via el
+      // effect que observa `pageP`.
+      const newTotalPages = Math.max(1, Math.ceil(newTotal / PAGE_SIZE));
+      if (pageP > newTotalPages) setPageP(newTotalPages);
     } finally {
-      setLoadingP(false);
+      if (requestId === requestIdRefP.current) setLoadingP(false);
     }
-  }, []);
+  }, [pageP, searchP, filterPlan, filterActive, sortKeyP, sortDirP]);
 
   const loadEmpresas = useCallback(async () => {
     setLoadingE(true);
@@ -664,7 +725,7 @@ export default function AdminClientesPage() {
   }, []);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => { void loadPersonas(); }, 0);
+    const timer = window.setTimeout(() => { void loadPersonas(); }, 250);
     return () => window.clearTimeout(timer);
   }, [loadPersonas]);
   useEffect(() => {
@@ -672,24 +733,27 @@ export default function AdminClientesPage() {
     return () => window.clearTimeout(timer);
   }, [loadEmpresas]);
 
+  const onSearchPChange = (v: string) => { setSearchP(v); setPageP(1); };
+  const onFilterPlanChange = (v: string) => { setFilterPlan(v); setPageP(1); };
+  const onFilterActiveChange = (v: string) => { setFilterActive(v); setPageP(1); };
+
   const toggleSortP = (key: SortKey) => {
     if (sortKeyP === key) setSortDirP((d) => d === 'asc' ? 'desc' : 'asc');
     else { setSortKeyP(key); setSortDirP('asc'); }
+    if (!CLIENT_ONLY_SORT_KEYS.has(key)) setPageP(1);
   };
   const toggleSortE = (key: EmpSortKey) => {
     if (sortKeyE === key) setSortDirE((d) => d === 'asc' ? 'desc' : 'asc');
     else { setSortKeyE(key); setSortDirE('asc'); }
   };
 
-  const filteredPersonas = personas
-    .filter((c) => {
-      const q = searchP.toLowerCase();
-      const matchQ = !q || (c.full_name ?? '').toLowerCase().includes(q) || c.email.toLowerCase().includes(q) || (c.phone ?? '').includes(q);
-      const matchPlan = filterPlan === 'all' || planKey(c.plan) === filterPlan || (filterPlan === 'none' && !c.plan);
-      const matchActive = filterActive === 'all' || (filterActive === 'active' && c.activeCases > 0) || (filterActive === 'inactive' && c.activeCases === 0);
-      return matchQ && matchPlan && matchActive;
-    })
-    .sort((a, b) => {
+  // IMP-040: busqueda/filtros/orden (columnas reales) ya se aplican en el
+  // servidor via loadPersonas(); aqui solo se reordena localmente para las
+  // columnas calculadas (totalCases/activeCases/plan), y solo dentro de la
+  // pagina actual ya cargada.
+  const displayedPersonas = useMemo(() => {
+    if (!CLIENT_ONLY_SORT_KEYS.has(sortKeyP)) return personas;
+    return [...personas].sort((a, b) => {
       let av: string | number = (a[sortKeyP] ?? '') as string | number;
       let bv: string | number = (b[sortKeyP] ?? '') as string | number;
       if (typeof av === 'string') av = av.toLowerCase();
@@ -697,6 +761,9 @@ export default function AdminClientesPage() {
       const cmp = av < bv ? -1 : av > bv ? 1 : 0;
       return sortDirP === 'asc' ? cmp : -cmp;
     });
+  }, [personas, sortKeyP, sortDirP]);
+
+  const totalPagesP = Math.max(1, Math.ceil(totalPersonas / PAGE_SIZE));
 
   const filteredEmpresas = empresas
     .filter((e) => {
@@ -712,9 +779,6 @@ export default function AdminClientesPage() {
       return sortDirE === 'asc' ? cmp : -cmp;
     });
 
-  const withSub     = personas.filter((c) => c.plan).length;
-  const withCases   = personas.filter((c) => c.activeCases > 0).length;
-
   return (
     <main className="min-h-screen bg-[#f8f4eb] py-8">
       <div className="mx-auto max-w-7xl px-6">
@@ -727,7 +791,7 @@ export default function AdminClientesPage() {
               <Users className="h-6 w-6 text-[#d7a33a]" /> Clientes
             </h1>
             <p className="mt-1 text-sm text-[#29384a]">
-              {personas.length} personas · {empresas.length} empresas
+              {totalPersonas} personas · {empresas.length} empresas
             </p>
           </div>
           <div className="flex gap-2">
@@ -754,10 +818,10 @@ export default function AdminClientesPage() {
         {/* KPI strip */}
         <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[
-            { label: 'Personas',               value: personas.length, icon: Users },
-            { label: 'Empresas',               value: empresas.length, icon: Building2 },
-            { label: 'Con expediente activo',  value: withCases,       icon: FolderOpen },
-            { label: 'Con suscripción',        value: withSub,         icon: CreditCard },
+            { label: 'Personas',               value: totalPersonas,             icon: Users },
+            { label: 'Empresas',               value: empresas.length,           icon: Building2 },
+            { label: 'Con expediente activo',  value: personaCounts.withCases,   icon: FolderOpen },
+            { label: 'Con suscripción',        value: personaCounts.withSub,     icon: CreditCard },
           ].map(({ label, value, icon: Icon }) => (
             <div key={label} className="rounded-2xl border border-[#d8cbb5] bg-white px-4 py-3">
               <div className="flex items-center gap-2">
@@ -782,7 +846,7 @@ export default function AdminClientesPage() {
                   : 'text-[#29384a] hover:bg-[#f0e9d8]'
               }`}
             >
-              {t === 'personas' ? <><UserCircle2 className="h-4 w-4" /> Personas ({personas.length})</> : <><Building2 className="h-4 w-4" /> Empresas ({empresas.length})</>}
+              {t === 'personas' ? <><UserCircle2 className="h-4 w-4" /> Personas ({totalPersonas})</> : <><Building2 className="h-4 w-4" /> Empresas ({empresas.length})</>}
             </button>
           ))}
         </div>
@@ -797,23 +861,23 @@ export default function AdminClientesPage() {
                   type="text"
                   placeholder="Buscar por nombre, email o teléfono…"
                   value={searchP}
-                  onChange={(e) => setSearchP(e.target.value)}
+                  onChange={(e) => onSearchPChange(e.target.value)}
                   className="w-full rounded-xl border border-[#d8cbb5] bg-white py-2 pl-9 pr-3 text-sm outline-none focus:border-[#d7a33a]"
                 />
               </div>
-              <select aria-label="Filtrar por plan" value={filterPlan} onChange={(e) => setFilterPlan(e.target.value)} className="rounded-xl border border-[#d8cbb5] bg-white px-3 py-2 text-sm outline-none focus:border-[#d7a33a]">
+              <select aria-label="Filtrar por plan" value={filterPlan} onChange={(e) => onFilterPlanChange(e.target.value)} className="rounded-xl border border-[#d8cbb5] bg-white px-3 py-2 text-sm outline-none focus:border-[#d7a33a]">
                 <option value="all">Todos los planes</option>
                 <option value="supervision">Supervisión</option>
                 <option value="avanzado">Avanzado</option>
                 <option value="colaborativo">Colaborativo</option>
                 <option value="none">Sin suscripción</option>
               </select>
-              <select aria-label="Filtrar por expedientes" value={filterActive} onChange={(e) => setFilterActive(e.target.value)} className="rounded-xl border border-[#d8cbb5] bg-white px-3 py-2 text-sm outline-none focus:border-[#d7a33a]">
+              <select aria-label="Filtrar por expedientes" value={filterActive} onChange={(e) => onFilterActiveChange(e.target.value)} className="rounded-xl border border-[#d8cbb5] bg-white px-3 py-2 text-sm outline-none focus:border-[#d7a33a]">
                 <option value="all">Todos</option>
                 <option value="active">Con expediente activo</option>
                 <option value="inactive">Sin expediente</option>
               </select>
-              <span className="text-xs text-[#29384a]">{filteredPersonas.length} de {personas.length}</span>
+              <span className="text-xs text-[#29384a]">{personas.length} de {totalPersonas}</span>
             </div>
 
             {loadingP ? (
@@ -834,10 +898,10 @@ export default function AdminClientesPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredPersonas.length === 0 && (
+                    {displayedPersonas.length === 0 && (
                       <tr><td colSpan={8} className="py-16 text-center text-sm text-[#29384a]">Sin resultados.</td></tr>
                     )}
-                    {filteredPersonas.map((c) => (
+                    {displayedPersonas.map((c) => (
                       <tr key={c.id} className="border-b border-[#f8f4eb] transition hover:bg-[#faf7f0]">
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-2.5">
@@ -899,6 +963,9 @@ export default function AdminClientesPage() {
                             <a href={`mailto:${c.email}`} title="Email" className="flex h-8 w-8 items-center justify-center rounded-lg text-[#29384a] transition hover:bg-[#f0e9d8]">
                               <Mail className="h-4 w-4" />
                             </a>
+                            <Link href={`/admin/clientes/${c.id}?tab=timeline`} title="Historial de comunicaciones" className="flex h-8 w-8 items-center justify-center rounded-lg text-[#29384a] transition hover:bg-[#f0e9d8]">
+                              <Clock className="h-4 w-4" />
+                            </Link>
                             <Link href={`/admin/clientes/${c.id}`} title="Ver perfil" className="flex h-8 w-8 items-center justify-center rounded-lg text-[#29384a] transition hover:bg-[#f0e9d8]">
                               <ExternalLink className="h-4 w-4" />
                             </Link>
@@ -911,6 +978,28 @@ export default function AdminClientesPage() {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+
+            {totalPagesP > 1 && (
+              <div className="mt-3 flex items-center justify-between px-1">
+                <button
+                  type="button"
+                  onClick={() => setPageP((p) => Math.max(1, p - 1))}
+                  disabled={pageP <= 1 || loadingP}
+                  className="rounded-xl border border-[#d8cbb5] bg-white px-3 py-1.5 text-xs font-semibold text-[#29384a] transition hover:border-[#d7a33a] disabled:opacity-40"
+                >
+                  ← Anterior
+                </button>
+                <span className="text-xs text-[#29384a]">Página {pageP} de {totalPagesP}</span>
+                <button
+                  type="button"
+                  onClick={() => setPageP((p) => Math.min(totalPagesP, p + 1))}
+                  disabled={pageP >= totalPagesP || loadingP}
+                  className="rounded-xl border border-[#d8cbb5] bg-white px-3 py-1.5 text-xs font-semibold text-[#29384a] transition hover:border-[#d7a33a] disabled:opacity-40"
+                >
+                  Siguiente →
+                </button>
               </div>
             )}
           </>
@@ -1061,7 +1150,11 @@ export default function AdminClientesPage() {
           label={deletePersona.full_name ?? deletePersona.email}
           onClose={() => setDeletePersona(null)}
           onConfirm={async () => {
-            await fetch(`/api/admin/clientes/${deletePersona.id}`, { method: 'DELETE' });
+            const res = await fetch(`/api/admin/clientes/${deletePersona.id}`, { method: 'DELETE' });
+            if (!res.ok) {
+              const data = await res.json().catch(() => ({}));
+              throw new Error(data.error ?? 'No se pudo desactivar el cliente');
+            }
             setDeletePersona(null);
             loadPersonas();
           }}
@@ -1072,7 +1165,11 @@ export default function AdminClientesPage() {
           label={deleteEmpresa.razon_social ?? 'esta empresa'}
           onClose={() => setDeleteEmpresa(null)}
           onConfirm={async () => {
-            await fetch(`/api/admin/companies/${deleteEmpresa.id}`, { method: 'DELETE' });
+            const res = await fetch(`/api/admin/companies/${deleteEmpresa.id}`, { method: 'DELETE' });
+            if (!res.ok) {
+              const data = await res.json().catch(() => ({}));
+              throw new Error(data.error ?? 'No se pudo desactivar la empresa');
+            }
             setDeleteEmpresa(null);
             loadEmpresas();
           }}

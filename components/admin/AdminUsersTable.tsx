@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import {
   Search, Download, Plus, ChevronUp, ChevronDown, ChevronsUpDown,
@@ -103,13 +103,27 @@ function Toast({ msg, ok }: { msg: string; ok: boolean }) {
 
 // ── Main component ─────────────────────────────────────────────────────────────
 
-export function AdminUsersTable({ initialUsers }: { initialUsers: AdminUser[] }) {
+const PAGE_SIZE = 25;
+// IMP-040: columnas calculadas por enriquecimiento (no viven en `profiles`)
+// solo se pueden ordenar dentro de la pagina actual, no a traves de todo el
+// dataset — misma limitacion documentada en el endpoint.
+const CLIENT_ONLY_SORT_KEYS = new Set<SortKey>(['totalCases', 'totalQuotes']);
+
+export function AdminUsersTable({ initialUsers, initialTotal, initialCounts }: {
+  initialUsers: AdminUser[];
+  initialTotal: number;
+  initialCounts: { admins: number; clients: number; inactive: number };
+}) {
   const [users, setUsers] = useState<AdminUser[]>(initialUsers);
+  const [total, setTotal] = useState(initialTotal);
+  const [counts, setCounts] = useState(initialCounts);
+  const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [filterRole, setFilterRole] = useState<'all' | 'admin' | 'client'>('all');
   const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'inactive'>('all');
   const [sortKey, setSortKey] = useState<SortKey>('created_at');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
+  const [listLoading, setListLoading] = useState(false);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const [modal, setModal] = useState<Modal>(null);
   const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null);
@@ -136,30 +150,76 @@ export function AdminUsersTable({ initialUsers }: { initialUsers: AdminUser[] })
     return res.json();
   }, []);
 
-  // ── Filter + sort ──────────────────────────────────────────────────────────
+  // ── Fetch pagina desde el servidor (IMP-040) ──────────────────────────────
+  // Reemplaza el filtro/orden en memoria sobre TODO el dataset — ahora el
+  // servidor pagina, busca y ordena (columnas reales); solo las columnas
+  // calculadas (totalCases/totalQuotes) se reordenan localmente, y solo
+  // dentro de la pagina actual.
+  const isFirstRender = useRef(true);
 
-  const filtered = useMemo(() => {
-    const q = search.toLowerCase();
-    return users
-      .filter((u) => {
-        const matchSearch = !q || u.email.toLowerCase().includes(q) || (u.full_name ?? '').toLowerCase().includes(q) || u.companies.some((c) => c.razon_social.toLowerCase().includes(q));
-        const matchRole = filterRole === 'all' || u.role === filterRole;
-        const matchStatus = filterStatus === 'all' || (filterStatus === 'inactive' ? u.status === 'inactive' : u.status !== 'inactive');
-        return matchSearch && matchRole && matchStatus;
-      })
-      .sort((a, b) => {
-        let av: string | number = a[sortKey] ?? '';
-        let bv: string | number = b[sortKey] ?? '';
-        if (typeof av === 'string') av = av.toLowerCase();
-        if (typeof bv === 'string') bv = bv.toLowerCase();
-        const cmp = av < bv ? -1 : av > bv ? 1 : 0;
-        return sortDir === 'asc' ? cmp : -cmp;
+  // Guard contra condiciones de carrera: si dos fetches estan en vuelo (ej.
+  // el usuario cambia de filtro rapido), solo la respuesta de la peticion
+  // mas reciente puede escribir el estado.
+  const requestIdRef = useRef(0);
+
+  const fetchUsers = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
+    setListLoading(true);
+    try {
+      const params = new URLSearchParams({
+        page: String(page),
+        pageSize: String(PAGE_SIZE),
+        q: search,
+        role: filterRole,
+        status: filterStatus,
+        sort: sortKey,
+        dir: sortDir,
       });
-  }, [users, search, filterRole, filterStatus, sortKey, sortDir]);
+      const res = await fetch(`/api/admin/users?${params}`);
+      const data = await res.json();
+      if (requestId !== requestIdRef.current) return; // respuesta obsoleta
+      setUsers(data.users ?? []);
+      const newTotal = data.total ?? 0;
+      setTotal(newTotal);
+      if (data.counts) setCounts(data.counts);
+      // Si una accion (eliminar, filtro, etc.) dejo la pagina actual fuera
+      // de rango, vuelve a una pagina valida — dispara un refetch via el
+      // effect que observa `page`.
+      const newTotalPages = Math.max(1, Math.ceil(newTotal / PAGE_SIZE));
+      if (page > newTotalPages) setPage(newTotalPages);
+    } finally {
+      if (requestId === requestIdRef.current) setListLoading(false);
+    }
+  }, [page, search, filterRole, filterStatus, sortKey, sortDir]);
+
+  useEffect(() => {
+    if (isFirstRender.current) { isFirstRender.current = false; return; }
+    const t = window.setTimeout(() => { void fetchUsers(); }, 250);
+    return () => window.clearTimeout(t);
+  }, [fetchUsers]);
+
+  const displayedUsers = useMemo(() => {
+    if (!CLIENT_ONLY_SORT_KEYS.has(sortKey)) return users;
+    return [...users].sort((a, b) => {
+      const av = (a[sortKey] as number) ?? 0;
+      const bv = (b[sortKey] as number) ?? 0;
+      return sortDir === 'asc' ? av - bv : bv - av;
+    });
+  }, [users, sortKey, sortDir]);
+
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  const onSearchChange = (v: string) => { setSearch(v); setPage(1); };
+  const onRoleFilterChange = (v: 'all' | 'admin' | 'client') => { setFilterRole(v); setPage(1); };
+  const onStatusFilterChange = (v: 'all' | 'active' | 'inactive') => { setFilterStatus(v); setPage(1); };
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) setSortDir((d) => d === 'asc' ? 'desc' : 'asc');
     else { setSortKey(key); setSortDir('asc'); }
+    // Los sorts sobre columnas reales cambian el orden global -> hay que
+    // volver a la pagina 1. Los sorts de columnas calculadas son locales a
+    // la pagina actual, no hace falta refetch ni resetear pagina.
+    if (!CLIENT_ONLY_SORT_KEYS.has(key)) setPage(1);
   };
 
   // ── Actions ────────────────────────────────────────────────────────────────
@@ -211,9 +271,7 @@ export function AdminUsersTable({ initialUsers }: { initialUsers: AdminUser[] })
     setLoading(false);
     if (res.ok) {
       showToast(res.isNewUser ? 'Usuario creado correctamente' : 'Perfil actualizado', true);
-      // Refresh list
-      const fresh = await api('/api/admin/users', 'GET');
-      if (fresh.users) setUsers(fresh.users);
+      await fetchUsers();
       closeModal();
     } else {
       showToast(res.error ?? 'Error al crear usuario', false);
@@ -247,8 +305,8 @@ export function AdminUsersTable({ initialUsers }: { initialUsers: AdminUser[] })
     const res = await api('/api/admin/users', 'PATCH', { action: 'toggle_status', userId: u.id });
     setLoading(false);
     if (res.ok) {
-      setUsers((prev) => prev.map((p) => p.id === u.id ? { ...p, status: res.status } : p));
       showToast(res.status === 'inactive' ? 'Usuario desactivado' : 'Usuario activado', true);
+      await fetchUsers();
     } else {
       showToast(res.error ?? 'Error', false);
     }
@@ -259,8 +317,8 @@ export function AdminUsersTable({ initialUsers }: { initialUsers: AdminUser[] })
     setOpenMenu(null);
     const res = await api('/api/admin/users', 'PATCH', { action: 'update_role', userId: u.id, role });
     if (res.ok) {
-      setUsers((prev) => prev.map((p) => p.id === u.id ? { ...p, role } : p));
       showToast('Rol actualizado', true);
+      await fetchUsers();
     } else {
       showToast(res.error ?? 'Error', false);
     }
@@ -273,9 +331,9 @@ export function AdminUsersTable({ initialUsers }: { initialUsers: AdminUser[] })
     const res = await api('/api/admin/users', 'DELETE', { userId: selectedUser.id });
     setLoading(false);
     if (res.ok) {
-      setUsers((prev) => prev.filter((u) => u.id !== selectedUser.id));
       showToast('Usuario eliminado', true);
       closeModal();
+      await fetchUsers();
     } else {
       showToast(res.error ?? 'Error al eliminar', false);
     }
@@ -328,16 +386,16 @@ export function AdminUsersTable({ initialUsers }: { initialUsers: AdminUser[] })
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9ca3af]" />
             <input
               type="text"
-              placeholder="Buscar por nombre, email o empresa…"
+              placeholder="Buscar por nombre, email o teléfono…"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => onSearchChange(e.target.value)}
               className="w-full rounded-xl border border-[#d8cbb5] bg-white py-2 pl-9 pr-3 text-sm outline-none focus:border-[#d7a33a] focus:ring-2 focus:ring-[#d7a33a]/20"
             />
           </div>
           {/* Role filter */}
           <select
             value={filterRole}
-            onChange={(e) => setFilterRole(e.target.value as 'all' | 'admin' | 'client')}
+            onChange={(e) => onRoleFilterChange(e.target.value as 'all' | 'admin' | 'client')}
             className="rounded-xl border border-[#d8cbb5] bg-white px-3 py-2 text-sm outline-none focus:border-[#d7a33a]"
           >
             <option value="all">Todos los roles</option>
@@ -347,7 +405,7 @@ export function AdminUsersTable({ initialUsers }: { initialUsers: AdminUser[] })
           {/* Status filter */}
           <select
             value={filterStatus}
-            onChange={(e) => setFilterStatus(e.target.value as 'all' | 'active' | 'inactive')}
+            onChange={(e) => onStatusFilterChange(e.target.value as 'all' | 'active' | 'inactive')}
             className="rounded-xl border border-[#d8cbb5] bg-white px-3 py-2 text-sm outline-none focus:border-[#d7a33a]"
           >
             <option value="all">Todos los estados</option>
@@ -357,13 +415,13 @@ export function AdminUsersTable({ initialUsers }: { initialUsers: AdminUser[] })
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <span className="text-xs text-[#29384a]">{filtered.length} de {users.length}</span>
+          <span className="text-xs text-[#29384a]">{total} usuario{total === 1 ? '' : 's'} · {counts.clients} clientes · {counts.admins} admins{counts.inactive > 0 ? ` · ${counts.inactive} inactivos` : ''}</span>
           <button
             type="button"
-            onClick={() => exportCSV(filtered)}
+            onClick={() => exportCSV(displayedUsers)}
             className="flex items-center gap-1.5 rounded-xl border border-[#d8cbb5] bg-white px-3 py-2 text-xs font-semibold text-[#29384a] transition hover:border-[#d7a33a] hover:text-[#07111d]"
           >
-            <Download className="h-3.5 w-3.5" /> Exportar CSV
+            <Download className="h-3.5 w-3.5" /> Exportar CSV (página)
           </button>
           <button
             type="button"
@@ -398,14 +456,21 @@ export function AdminUsersTable({ initialUsers }: { initialUsers: AdminUser[] })
             </tr>
           </thead>
           <tbody>
-            {filtered.length === 0 && (
+            {!listLoading && displayedUsers.length === 0 && (
               <tr>
                 <td colSpan={7} className="py-12 text-center text-sm text-[#29384a]">
                   Sin usuarios que coincidan con los filtros.
                 </td>
               </tr>
             )}
-            {filtered.map((u) => (
+            {listLoading && (
+              <tr>
+                <td colSpan={7} className="py-12 text-center text-sm text-[#29384a]">
+                  <Loader2 className="mx-auto h-5 w-5 animate-spin text-[#d7a33a]" />
+                </td>
+              </tr>
+            )}
+            {!listLoading && displayedUsers.map((u) => (
               <tr
                 key={u.id}
                 className={`border-b border-[#f8f4eb] transition hover:bg-[#faf7f0] ${u.status === 'inactive' ? 'opacity-60' : ''}`}
@@ -535,6 +600,29 @@ export function AdminUsersTable({ initialUsers }: { initialUsers: AdminUser[] })
           </tbody>
         </table>
       </div>
+
+      {/* ── Pagination ── */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between px-1">
+          <button
+            type="button"
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            disabled={page <= 1 || listLoading}
+            className="rounded-xl border border-[#d8cbb5] bg-white px-3 py-1.5 text-xs font-semibold text-[#29384a] transition hover:border-[#d7a33a] disabled:opacity-40"
+          >
+            ← Anterior
+          </button>
+          <span className="text-xs text-[#29384a]">Página {page} de {totalPages}</span>
+          <button
+            type="button"
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            disabled={page >= totalPages || listLoading}
+            className="rounded-xl border border-[#d8cbb5] bg-white px-3 py-1.5 text-xs font-semibold text-[#29384a] transition hover:border-[#d7a33a] disabled:opacity-40"
+          >
+            Siguiente →
+          </button>
+        </div>
+      )}
 
       {/* ── Modals ── */}
 

@@ -45,34 +45,70 @@ async function countLinkedRows(
   return count ?? 0;
 }
 
+// IMP-040: columnas reales sobre las que se puede ordenar en SQL. Las
+// columnas calculadas (totalCases, totalQuotes) requieren enriquecimiento
+// post-query y solo se pueden ordenar dentro de la pagina actual — misma
+// limitacion documentada en el fix de admin/clientes.
+const SORTABLE_COLUMNS = new Set(['full_name', 'email', 'created_at', 'role']);
+
 export async function GET(request: NextRequest) {
   try {
     const context = await getAdminContext(request);
     if (context.error) return context.error;
     const { adminSupabase } = context;
 
-    const { data: profiles, error } = await adminSupabase
+    const url = new URL(request.url);
+    const page = Math.max(1, parseInt(url.searchParams.get('page') ?? '1', 10) || 1);
+    const pageSize = Math.min(100, Math.max(1, parseInt(url.searchParams.get('pageSize') ?? '25', 10) || 25));
+    const q = (url.searchParams.get('q') ?? '').trim();
+    const roleFilter = url.searchParams.get('role') ?? 'all';
+    const statusFilter = url.searchParams.get('status') ?? 'all';
+    const sortParam = url.searchParams.get('sort') ?? 'created_at';
+    const sortAscending = url.searchParams.get('dir') === 'asc';
+    const orderColumn = SORTABLE_COLUMNS.has(sortParam) ? sortParam : 'created_at';
+
+    let baseQuery = adminSupabase
       .from('profiles')
-      .select('id,full_name,phone,role,status,whatsapp_number,whatsapp_consent,created_at')
-      .order('created_at', { ascending: false })
-      .limit(1000);
+      .select('id,full_name,phone,email,role,status,whatsapp_number,whatsapp_consent,created_at', { count: 'exact' });
+
+    if (q) {
+      const like = `%${q.replace(/[%,()"*]/g, '')}%`;
+      baseQuery = baseQuery.or(`full_name.ilike.${like},email.ilike.${like},phone.ilike.${like}`);
+    }
+    if (roleFilter === 'admin' || roleFilter === 'client') baseQuery = baseQuery.eq('role', roleFilter);
+    if (statusFilter === 'inactive') baseQuery = baseQuery.eq('status', 'inactive');
+    if (statusFilter === 'active') baseQuery = baseQuery.neq('status', 'inactive');
+
+    const { data: profiles, error, count } = await baseQuery
+      .order(orderColumn, { ascending: sortAscending })
+      .range((page - 1) * pageSize, page * pageSize - 1);
 
     if (error) {
       return NextResponse.json({ error: 'Error al obtener usuarios' }, { status: 500 });
     }
 
-    // Enrich with auth email + quote/case counts + companies in parallel
+    // KPIs de todo el dataset (no solo la pagina actual)
+    const [{ count: totalAdmins }, { count: totalClients }, { count: totalInactive }] = await Promise.all([
+      adminSupabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'admin'),
+      adminSupabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'client'),
+      adminSupabase.from('profiles').select('id', { count: 'exact', head: true }).eq('status', 'inactive'),
+    ]);
+
+    const pageIds = (profiles ?? []).map((p) => p.id);
+
+    // Enrich with auth email + quote/case counts + companies — ahora
+    // escalado solo a las filas de esta pagina, no a todo el dataset.
     const [authUsers, quotesResult, casesResult, membershipsResult] = await Promise.all([
       listAllAuthUsers(),
-      adminSupabase.from('quotes').select('client_id'),
-      adminSupabase.from('cases').select('client_id,state'),
-      adminSupabase.from('profile_companies').select('profile_id,role,company:companies(id,razon_social,cif_nif)')
+      pageIds.length ? adminSupabase.from('quotes').select('client_id').in('client_id', pageIds) : Promise.resolve({ data: [] }),
+      pageIds.length ? adminSupabase.from('cases').select('client_id,state').in('client_id', pageIds) : Promise.resolve({ data: [] }),
+      pageIds.length ? adminSupabase.from('profile_companies').select('profile_id,role,company:companies(id,razon_social,cif_nif)').in('profile_id', pageIds) : Promise.resolve({ data: [] })
     ]);
 
     const emailMap = new Map(authUsers.map((u) => [u.id, u.email ?? '']));
     const quoteCounts = new Map<string, number>();
-    for (const q of quotesResult.data ?? []) {
-      quoteCounts.set(q.client_id, (quoteCounts.get(q.client_id) ?? 0) + 1);
+    for (const qt of quotesResult.data ?? []) {
+      quoteCounts.set(qt.client_id, (quoteCounts.get(qt.client_id) ?? 0) + 1);
     }
     const caseCounts = new Map<string, number>();
     const activeCaseCounts = new Map<string, number>();
@@ -93,14 +129,20 @@ export async function GET(request: NextRequest) {
 
     const users = (profiles ?? []).map((p) => ({
       ...p,
-      email: emailMap.get(p.id) ?? '',
+      email: emailMap.get(p.id) ?? p.email ?? '',
       totalQuotes: quoteCounts.get(p.id) ?? 0,
       totalCases: caseCounts.get(p.id) ?? 0,
       activeCases: activeCaseCounts.get(p.id) ?? 0,
       companies: companiesMap.get(p.id) ?? []
     }));
 
-    return NextResponse.json({ users });
+    return NextResponse.json({
+      users,
+      total: count ?? 0,
+      page,
+      pageSize,
+      counts: { admins: totalAdmins ?? 0, clients: totalClients ?? 0, inactive: totalInactive ?? 0 },
+    });
   } catch (error) {
     console.error('Admin users GET error:', error);
     return NextResponse.json({ error: 'Error interno' }, { status: 500 });
