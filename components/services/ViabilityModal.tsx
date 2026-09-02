@@ -319,7 +319,7 @@ function ResultView({
             )}
           </>
         )}
-        {(response.escalate || response.result === 'no_viable') && (
+        {(response.escalate || response.result === 'no_viable' || !response.stripePriceId) && (
           <a
             href="/contacto"
             className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/5 px-6 py-3 text-sm font-semibold text-white hover:bg-white/10 transition"
