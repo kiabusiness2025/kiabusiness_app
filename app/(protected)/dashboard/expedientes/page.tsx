@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { ArrowLeft, FolderOpen, ChevronRight, MessageCircle } from 'lucide-react';
 import { fetchWithCookies } from '@/lib/utils/server-fetch';
+import { CASE_STATE_LABELS, CASE_STATE_COLORS } from '@/lib/utils/case-states';
 
 interface Case {
   id: string;
@@ -11,22 +12,6 @@ interface Case {
   closed_at: string | null;
   unread_count: number;
 }
-
-const STATE_LABELS: Record<string, string> = {
-  pendiente_documentacion: 'Pendiente de documentación',
-  en_revision: 'En revisión',
-  en_proceso: 'En proceso',
-  presentado: 'Presentado',
-  finalizado: 'Finalizado'
-};
-
-const STATE_COLORS: Record<string, string> = {
-  pendiente_documentacion: 'bg-yellow-100 text-yellow-800',
-  en_revision: 'bg-blue-100 text-blue-800',
-  en_proceso: 'bg-purple-100 text-purple-800',
-  presentado: 'bg-green-100 text-green-800',
-  finalizado: 'bg-gray-100 text-gray-600'
-};
 
 async function getCases(): Promise<Case[]> {
   const data = await fetchWithCookies<{ cases: Case[] }>('/api/cases');
@@ -91,8 +76,8 @@ export default async function ClientCasesPage() {
                           </div>
                         </div>
                         <div className="flex items-center gap-3">
-                          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${STATE_COLORS[c.state] ?? 'bg-gray-100 text-gray-600'}`}>
-                            {STATE_LABELS[c.state] ?? c.state}
+                          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${CASE_STATE_COLORS[c.state] ?? 'bg-gray-100 text-gray-600'}`}>
+                            {CASE_STATE_LABELS[c.state] ?? c.state}
                           </span>
                           <ChevronRight className="h-4 w-4 text-[#c88b25] transition group-hover:translate-x-1" />
                         </div>

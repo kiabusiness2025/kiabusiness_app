@@ -4,7 +4,7 @@ import { AlertCircle, ArrowLeft, CheckCircle2, ClipboardCheck, Clock, Download, 
 import { DocumentUpload } from '@/components/cases/DocumentUpload';
 import { DeliverableRow } from '@/components/cases/DeliverableRow';
 import { CaseMessageThread } from '@/components/cases/CaseMessageThread';
-import { CASE_PROGRESS_STATES, CASE_STATE_LABELS, normalizeCaseStateForProgress } from '@/lib/utils/case-states';
+import { CASE_PROGRESS_STATES, CASE_STATE_LABELS, CASE_STATE_COLORS, normalizeCaseStateForProgress } from '@/lib/utils/case-states';
 import { fetchWithCookies } from '@/lib/utils/server-fetch';
 
 interface CaseDetail {
@@ -41,21 +41,6 @@ interface WaAttachment {
   media_type: string;
   created_at: string;
 }
-
-const STATE_COLORS: Record<string, string> = {
-  nuevo: 'bg-slate-100 text-slate-800',
-  docs_pendientes: 'bg-amber-100 text-amber-800',
-  docs_recibidos: 'bg-blue-100 text-blue-800',
-  en_tramitacion: 'bg-purple-100 text-purple-800',
-  pendiente_externo: 'bg-cyan-100 text-cyan-800',
-  resolucion_recibida: 'bg-emerald-100 text-emerald-800',
-  entregado: 'bg-green-100 text-green-800',
-  pendiente_documentacion: 'bg-amber-100 text-amber-800',
-  en_revision: 'bg-blue-100 text-blue-800',
-  en_proceso: 'bg-purple-100 text-purple-800',
-  presentado: 'bg-green-100 text-green-800',
-  finalizado: 'bg-gray-100 text-gray-600'
-};
 
 interface StateGuide {
   icon: 'alert' | 'clock' | 'check' | 'info';
@@ -231,7 +216,7 @@ export default async function CaseDetailPage({ params }: { params: Promise<{ id:
                 </p>
               </div>
             </div>
-            <span className={`self-start rounded-full px-3 py-1.5 text-xs font-semibold ${STATE_COLORS[caseItem.state] ?? 'bg-gray-100 text-gray-600'}`}>
+            <span className={`self-start rounded-full px-3 py-1.5 text-xs font-semibold ${CASE_STATE_COLORS[caseItem.state] ?? 'bg-gray-100 text-gray-600'}`}>
               {CASE_STATE_LABELS[caseItem.state] ?? caseItem.state}
             </span>
           </div>

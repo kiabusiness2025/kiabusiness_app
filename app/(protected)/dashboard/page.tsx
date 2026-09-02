@@ -4,36 +4,18 @@ import {
   ChevronRight, Clock, FileText, FolderOpen, MessageCircle, Plus, Plug, Zap
 } from 'lucide-react';
 import { fetchWithCookies } from '@/lib/utils/server-fetch';
+import { CASE_STATE_LABELS, CASE_STATE_COLORS, CASE_ACTION_GROUPS, normalizeCaseStateForProgress } from '@/lib/utils/case-states';
 
-const STATE_LABELS: Record<string, string> = {
-  pendiente_documentacion: 'Pendiente de documentación',
-  en_revision: 'En revisión',
-  en_proceso: 'En proceso',
-  presentado: 'Presentado',
-  finalizado: 'Finalizado'
-};
-
-const STATE_CONFIG: Record<string, { color: string; bg: string; icon: string; nextAction: string }> = {
-  pendiente_documentacion: {
-    color: 'text-amber-700', bg: 'bg-amber-50 border-amber-200',
-    icon: '⚠️', nextAction: 'Sube los documentos solicitados para avanzar'
-  },
-  en_revision: {
-    color: 'text-blue-700', bg: 'bg-blue-50 border-blue-200',
-    icon: '🔍', nextAction: 'Estamos revisando tu documentación'
-  },
-  en_proceso: {
-    color: 'text-purple-700', bg: 'bg-purple-50 border-purple-200',
-    icon: '⚙️', nextAction: 'Tu trámite está en curso'
-  },
-  presentado: {
-    color: 'text-green-700', bg: 'bg-green-50 border-green-200',
-    icon: '✅', nextAction: 'Presentado ante el organismo competente'
-  },
-  finalizado: {
-    color: 'text-gray-500', bg: 'bg-gray-50 border-gray-200',
-    icon: '✓', nextAction: 'Trámite completado'
-  }
+// Cubre nombres de estado legacy y actuales via normalizeCaseStateForProgress.
+const NEXT_ACTION_BY_STATE: Record<string, string> = {
+  nuevo: 'Expediente recién abierto',
+  docs_pendientes: 'Sube los documentos solicitados para avanzar',
+  docs_recibidos: 'Estamos revisando tu documentación',
+  en_tramitacion: 'Tu trámite está en curso',
+  pendiente_externo: 'Pendiente de organismo',
+  resolucion_recibida: 'Resolución recibida, en preparación de entrega',
+  entregado: 'Entregado',
+  finalizado: 'Trámite completado'
 };
 
 interface CaseItem { id: string; service: string; state: string; opened_at: string; unread_count: number }
@@ -45,7 +27,7 @@ function getPrimaryAction(
   quotes: QuoteItem[],
   hasCompany: boolean
 ): { title: string; desc: string; href: string; urgent: boolean } | null {
-  const needsDocs = cases.find((c) => c.state === 'pendiente_documentacion');
+  const needsDocs = cases.find((c) => (CASE_ACTION_GROUPS.pendingDocs as readonly string[]).includes(c.state));
   if (needsDocs) return {
     title: 'Documentación pendiente',
     desc: `Tu expediente "${needsDocs.service}" necesita que subas documentos para continuar.`,
@@ -313,7 +295,8 @@ export default async function DashboardPage() {
             </div>
             <ul className="divide-y divide-[#f0e8d8]">
               {activeCases.slice(0, 4).map((c) => {
-                const cfg = STATE_CONFIG[c.state] ?? STATE_CONFIG.en_proceso;
+                const canonicalState = normalizeCaseStateForProgress(c.state);
+                const nextAction = NEXT_ACTION_BY_STATE[canonicalState] ?? NEXT_ACTION_BY_STATE.en_tramitacion;
                 return (
                   <li key={c.id}>
                     <Link
@@ -323,7 +306,7 @@ export default async function DashboardPage() {
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-[#07111d]">{c.service}</p>
                         <p className="mt-0.5 text-xs text-[#29384a]">
-                          {cfg.nextAction}
+                          {nextAction}
                           {c.unread_count > 0 && (
                             <span className="ml-2 inline-flex items-center gap-0.5 font-semibold text-blue-600">
                               <MessageCircle className="h-3 w-3" />
@@ -333,8 +316,8 @@ export default async function DashboardPage() {
                         </p>
                       </div>
                       <div className="flex shrink-0 items-center gap-3">
-                        <span className={`hidden rounded-full border px-2.5 py-0.5 text-xs font-semibold sm:inline-flex ${cfg.bg} ${cfg.color}`}>
-                          {STATE_LABELS[c.state] ?? c.state}
+                        <span className={`hidden rounded-full px-2.5 py-0.5 text-xs font-semibold sm:inline-flex ${CASE_STATE_COLORS[c.state] ?? 'bg-gray-100 text-gray-600'}`}>
+                          {CASE_STATE_LABELS[c.state] ?? c.state}
                         </span>
                         <ChevronRight className="h-4 w-4 text-[#c88b25]" />
                       </div>
