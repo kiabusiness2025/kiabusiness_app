@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createServerSupabaseClient, getSupabaseAdmin } from '@/lib/integrations/supabase';
 import { sendEmail } from '@/lib/email/send';
-import { quoteResponded, quoteAcceptedAdmin } from '@/lib/email/templates';
+import { quoteResponded } from '@/lib/email/templates';
+import { getStripeClient, toStripeAscii } from '@/lib/integrations/stripe';
+import { getPublicAppUrl } from '@/lib/utils/app-url';
 
 const quoteUpdateSchema = z
   .object({
@@ -48,7 +50,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     // Fetch current quote state before update (for email triggers)
     const { data: currentQuote } = await adminSupabase
       .from('quotes')
-      .select('status,amount_eur,lead_id,client_id,expires_at')
+      .select('status,amount_eur,lead_id,client_id,expires_at,title,description')
       .eq('id', paramsData.id)
       .single();
 
@@ -70,6 +72,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     }
 
     // ── Email: quote responded (admin set amount + status sent) ─────────────
+    // Always includes a direct Stripe payment link — the "lead anonimo" case
+    // (client_id null, the common path for the public solicitar-presupuesto
+    // form) has no way to log in and see /dashboard/presupuestos, so relying
+    // on that link left every anonymous-lead quote unpayable once priced.
     const newAmount = Number(updates.amount_eur ?? currentQuote?.amount_eur ?? 0);
     const newStatus = (updates.status ?? currentQuote?.status) as string;
 
@@ -81,30 +87,44 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         .single();
 
       if (lead?.email) {
-        const tpl = quoteResponded(lead.name ?? 'Cliente', newAmount, updatedQuote.expires_at);
+        let stripeUrl: string | null = null;
+        try {
+          const stripe = getStripeClient();
+          const appUrl = getPublicAppUrl();
+          const session = await stripe.checkout.sessions.create({
+            mode: 'payment',
+            client_reference_id: paramsData.id,
+            customer_email: lead.email,
+            metadata: { quote_id: paramsData.id },
+            line_items: [
+              {
+                price_data: {
+                  currency: 'eur',
+                  product_data: {
+                    name: toStripeAscii(currentQuote?.title ?? updatedQuote.title),
+                    description: currentQuote?.description ? toStripeAscii(currentQuote.description) : undefined
+                  },
+                  unit_amount: Math.round(newAmount * 100)
+                },
+                quantity: 1
+              }
+            ],
+            success_url: `${appUrl}/gracias/pago`,
+            cancel_url: `${appUrl}/dashboard/presupuestos`,
+            ...(updatedQuote.expires_at
+              ? { expires_at: Math.min(Math.floor(new Date(updatedQuote.expires_at).getTime() / 1000), Math.floor(Date.now() / 1000) + 30 * 86400) }
+              : {})
+          });
+          stripeUrl = session.url;
+          await adminSupabase.from('quotes').update({ stripe_checkout_id: session.id }).eq('id', paramsData.id);
+        } catch (err) {
+          console.error('[quotes PATCH] stripe session creation failed:', err);
+        }
+
+        const tpl = quoteResponded(lead.name ?? 'Cliente', newAmount, updatedQuote.expires_at, stripeUrl);
         await sendEmail({
           to: lead.email,
           eventType: 'quote.responded',
-          ...tpl,
-          metadata: { quote_id: paramsData.id }
-        });
-      }
-    }
-
-    // ── Email: quote accepted — notify admin ────────────────────────────────
-    if (newStatus === 'accepted' && currentQuote?.status !== 'accepted') {
-      const adminEmails = process.env.ADMIN_EMAILS?.split(',').map((e) => e.trim()).filter(Boolean) ?? [];
-      if (adminEmails.length) {
-        const { data: lead } = await adminSupabase
-          .from('leads')
-          .select('name')
-          .eq('id', updatedQuote.lead_id)
-          .single();
-
-        const tpl = quoteAcceptedAdmin(lead?.name ?? 'Cliente', newAmount);
-        await sendEmail({
-          to: adminEmails,
-          eventType: 'quote.accepted.admin',
           ...tpl,
           metadata: { quote_id: paramsData.id }
         });

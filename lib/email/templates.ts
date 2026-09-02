@@ -143,38 +143,30 @@ export function quoteReceivedAdmin(name: string, email: string, services: string
 }
 
 // ── 3. Quote responded — admin ha fijado importe ─────────────────────────────
-export function quoteResponded(name: string, amount: number, expiresAt: string | null) {
+export function quoteResponded(name: string, amount: number, expiresAt: string | null, stripeUrl?: string | null) {
   const expiry = expiresAt
     ? new Date(expiresAt).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' })
     : 'próximamente';
+  // stripeUrl works whether or not the requester has (or is logged into) an
+  // EXPERT account — the dashboard link is a fallback only, since a quote
+  // from an anonymous lead can't be seen there (no client_id to match).
+  const payUrl = stripeUrl ?? `${BRAND.appUrl}/dashboard/presupuestos`;
   return {
     subject: 'Tu presupuesto personalizado está listo — EXPERT',
     html: base('Presupuesto listo', `
       ${heading('Tu presupuesto está listo')}
       ${para(`Hola <strong>${escapeHtml(name)}</strong>,`)}
-      ${para('Hemos preparado una propuesta personalizada para los servicios que solicitaste. Puedes revisarla y aceptar el pago desde tu área privada.')}
+      ${para('Hemos preparado una propuesta personalizada para los servicios que solicitaste. Puedes revisarla y pagar directamente desde este email.')}
       ${table(
         detail('Importe', `€${amount.toFixed(2)}`),
         detail('Válido hasta', expiry)
       )}
       ${para('<em>Si tienes alguna duda sobre la propuesta, responde a este email y lo aclaramos.</em>')}
-      ${btn('Revisar y pagar', `${BRAND.appUrl}/dashboard/presupuestos`)}
+      ${btn('Revisar y pagar', payUrl)}
     `)
   };
 }
 
-// ── 4. Quote accepted — cliente ha aceptado, pendiente de pago ───────────────
-export function quoteAcceptedAdmin(name: string, amount: number) {
-  const safeName = escapeHtml(name);
-  return {
-    subject: `Presupuesto aceptado por ${safeName}`,
-    html: base('Presupuesto aceptado', `
-      ${heading('Presupuesto aceptado')}
-      ${para(`<strong>${safeName}</strong> ha aceptado el presupuesto de <strong>€${amount.toFixed(2)}</strong> y está pendiente de pago.`)}
-      ${btn('Ver en el panel', `${BRAND.appUrl}/admin/presupuestos`)}
-    `)
-  };
-}
 
 // ── 5. Payment confirmed ──────────────────────────────────────────────────────
 export function paymentConfirmed(name: string, amount: number, service: string) {
@@ -508,6 +500,33 @@ export function holdedOnboardingDone(name: string, calendlyFormacionUrl: string)
       )}
       ${btn('Reservar formación Holded', bookingUrl)}
       ${para('<small style="color:#8899aa;">La formación está pensada para que puedas usar Holded con autonomía desde el primer mes. Aprovéchala.</small>')}
+    `)
+  };
+}
+
+// ── 19b. Holded demo — formacion completada ────────────────────────────────────
+export function holdedTrainingDone(name: string) {
+  return {
+    subject: 'Formación Holded completada — ¿siguientes pasos?',
+    html: base('Formación completada', `
+      ${heading('¡Formación completada!')}
+      ${para(`Hola <strong>${escapeHtml(name)}</strong>,`)}
+      ${para('Ya tienes lo necesario para manejar Holded con autonomía. Si quieres que EXPERT se encargue de la revisión mensual, el cierre trimestral y tus impuestos, tenemos planes mensuales pensados para eso.')}
+      ${btn('Ver planes mensuales', `${BRAND.appUrl}/planes`)}
+      ${para('<small style="color:#8899aa;">Si prefieres seguir por tu cuenta, no hay ningún compromiso — sigue disfrutando de tu prueba Holded.</small>')}
+    `)
+  };
+}
+
+// ── 19c. Holded demo — convertido a cliente EXPERT ──────────────────────────────
+export function holdedDemoConverted(name: string) {
+  return {
+    subject: '¡Bienvenido/a como cliente EXPERT!',
+    html: base('Bienvenido cliente', `
+      ${heading('¡Gracias por confiar en EXPERT!')}
+      ${para(`Hola <strong>${escapeHtml(name)}</strong>,`)}
+      ${para('A partir de ahora eres cliente EXPERT. Tu gestor se pondrá en contacto contigo para coordinar los siguientes pasos.')}
+      ${btn('Acceder a mi área privada', `${BRAND.appUrl}/dashboard`)}
     `)
   };
 }
@@ -1132,6 +1151,7 @@ export interface DailySummaryData {
   casesBlocked     : Array<{ id: string; service: string; client: string; daysPending: number }>;
   casesAwaitingDocs: Array<{ id: string; service: string; client: string; daysPending: number }>;
   quotesOpen       : Array<{ id: string; title: string; client: string; amount: number; daysOpen: number }>;
+  quotesExpiredToday: number;
   paymentsFailedSubs: Array<{ client: string; plan: string }>;
   newLeads24h      : number;
   newMessages24h   : number;
@@ -1143,6 +1163,7 @@ export function dailyAdminSummary(data: DailySummaryData) {
     data.casesBlocked.length > 0 ||
     data.casesAwaitingDocs.length > 0 ||
     data.quotesOpen.length > 0 ||
+    data.quotesExpiredToday > 0 ||
     data.paymentsFailedSubs.length > 0;
 
   const urgentBadge = (n: number, label: string) =>
@@ -1209,6 +1230,7 @@ export function dailyAdminSummary(data: DailySummaryData) {
       ${[
         { label: 'Leads nuevos 24h', value: data.newLeads24h, color: data.newLeads24h > 0 ? '#c88b25' : '#29384a' },
         { label: 'Mensajes nuevos 24h', value: data.newMessages24h, color: data.newMessages24h > 0 ? '#c88b25' : '#29384a' },
+        { label: 'Presupuestos caducados hoy', value: data.quotesExpiredToday, color: data.quotesExpiredToday > 0 ? '#dc2626' : '#29384a' },
         { label: 'Syncs Holded fallidos', value: data.holdedJobsFailed, color: data.holdedJobsFailed > 0 ? '#dc2626' : '#29384a' },
       ].map((kpi) => `
         <div style="flex:1;min-width:130px;background:#f8f4eb;border-radius:10px;padding:14px 16px;border:1px solid #d8cbb5;">

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { createServerSupabaseClient, getFirstAdminProfileId, getSupabaseAdmin } from '@/lib/integrations/supabase';
+import { createServerSupabaseClient, getFirstAdminProfileId, getSupabaseAdmin, listAllAuthUsers } from '@/lib/integrations/supabase';
 import { sendEmail } from '@/lib/email/send';
 import { quoteReceivedClient, quoteReceivedAdmin } from '@/lib/email/templates';
 import { verifyRecaptchaToken } from '@/lib/utils/recaptcha';
@@ -57,6 +57,26 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Best-effort: link the quote to a real account so it's payable from
+    // /dashboard/presupuestos once priced. Checks the current session first
+    // (visitor already logged in), then falls back to matching by email
+    // (registered client filling the public form logged out). If neither
+    // matches, client_id stays null — the quote-responded email now always
+    // includes a direct Stripe link so it's still payable either way.
+    let resolvedClientId: string | null = null;
+    try {
+      const sessionSupabase = createServerSupabaseClient(request);
+      const { data: { user: sessionUser } } = await sessionSupabase.auth.getUser();
+      if (sessionUser) {
+        resolvedClientId = sessionUser.id;
+      } else {
+        const allUsers = await listAllAuthUsers();
+        resolvedClientId = allUsers.find((u) => u.email === validated.email)?.id ?? null;
+      }
+    } catch {
+      // Non-fatal — proceed as an anonymous lead
+    }
+
     const serviceList = validated.services.join(', ');
     const descriptionText = validated.description?.trim() || 'No se proporcionaron detalles adicionales.';
     const supabaseAdmin = getSupabaseAdmin();
@@ -91,7 +111,7 @@ export async function POST(request: NextRequest) {
       .from('quotes')
       .insert({
         lead_id: lead.id,
-        client_id: null,
+        client_id: resolvedClientId,
         title: quoteTitle,
         description: quoteDescription,
         amount_eur: 0.0,
