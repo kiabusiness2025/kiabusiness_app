@@ -1075,6 +1075,7 @@ export interface DailySummaryData {
   casesAwaitingDocs: Array<{ id: string; service: string; client: string; daysPending: number }>;
   quotesOpen       : Array<{ id: string; title: string; client: string; amount: number; daysOpen: number }>;
   quotesExpiredToday: number;
+  clientsNoPurchase: Array<{ id: string; client: string; daysAgo: number }>;
   paymentsFailedSubs: Array<{ client: string; plan: string }>;
   newLeads24h      : number;
   newMessages24h   : number;
@@ -1120,6 +1121,15 @@ export function dailyAdminSummary(data: DailySummaryData) {
       <td style="padding:8px 12px;border-bottom:1px solid #f0e9d8;font-size:13px;color:#dc2626;">${escapeHtml(s.plan)}</td>
     </tr>`).join('');
 
+  const clientsNoPurchaseRows = data.clientsNoPurchase.map((c) => `
+    <tr>
+      <td style="padding:8px 12px;border-bottom:1px solid #f0e9d8;font-size:13px;color:#07111d;">${escapeHtml(c.client)}</td>
+      <td style="padding:8px 12px;border-bottom:1px solid #f0e9d8;font-size:12px;color:#d97706;">${c.daysAgo === 0 ? 'hoy' : `hace ${c.daysAgo}d`}</td>
+      <td style="padding:8px 12px;border-bottom:1px solid #f0e9d8;">
+        <a href="${BRAND.appUrl}/admin/clientes/${c.id}" style="color:#c88b25;font-size:12px;">Ver</a>
+      </td>
+    </tr>`).join('');
+
   const tableWrapper = (rows: string) =>
     `<table width="100%" cellpadding="0" cellspacing="0" style="border-radius:8px;overflow:hidden;border:1px solid #d8cbb5;margin-bottom:20px;">${rows}</table>`;
 
@@ -1147,6 +1157,12 @@ export function dailyAdminSummary(data: DailySummaryData) {
     sections.push(`
       <p style="margin:0 0 6px;font-size:13px;font-weight:700;color:#dc2626;">💳 Pagos fallidos en suscripciones</p>
       ${tableWrapper(failedSubRows)}`);
+  }
+
+  if (data.clientsNoPurchase.length > 0) {
+    sections.push(`
+      <p style="margin:0 0 6px;font-size:13px;font-weight:700;color:#d97706;">🆕 Registrados sin contratar todavía (últimos 30 días)</p>
+      ${tableWrapper(clientsNoPurchaseRows)}`);
   }
 
   const kpisHtml = `

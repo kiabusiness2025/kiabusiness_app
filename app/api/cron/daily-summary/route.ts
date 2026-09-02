@@ -199,6 +199,42 @@ export async function GET(request: NextRequest) {
     .eq('needs_review', true)
     .gte('created_at', since24h);
 
+  // ── 7b. Registered clients who never converted (paid nothing yet) ─────────
+  // The gap this closes: a client can register, even get an invite link
+  // sent manually by admin, and just... never pay — with zero visibility
+  // anywhere unless someone thinks to go look. Surfaces anyone who signed
+  // up in the last 30 days with zero orders and zero subscriptions ever,
+  // so admin gets a recurring nudge to follow up instead of relying on
+  // noticing by accident.
+  const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
+  const { data: recentClients } = await admin
+    .from('profiles')
+    .select('id, full_name, created_at')
+    .eq('role', 'client')
+    .gte('created_at', thirtyDaysAgo)
+    .order('created_at', { ascending: true });
+
+  let clientsNoPurchase: DailySummaryData['clientsNoPurchase'] = [];
+  const recentClientIds = (recentClients ?? []).map((c) => c.id);
+  if (recentClientIds.length > 0) {
+    const [{ data: subClients }, { data: orderClients }] = await Promise.all([
+      admin.from('subscriptions').select('client_id').in('client_id', recentClientIds),
+      admin.from('orders').select('client_id').in('client_id', recentClientIds),
+    ]);
+    const purchasedIds = new Set([
+      ...(subClients ?? []).map((s) => s.client_id),
+      ...(orderClients ?? []).map((o) => o.client_id),
+    ]);
+    clientsNoPurchase = (recentClients ?? [])
+      .filter((c) => !purchasedIds.has(c.id))
+      .map((c) => ({
+        id: c.id,
+        client: c.full_name ?? c.id.slice(0, 8),
+        daysAgo: Math.floor((now.getTime() - new Date(c.created_at).getTime()) / 86400000),
+      }))
+      .slice(0, 15);
+  }
+
   // ── 8. Failed Holded sync jobs ─────────────────────────────────────────────
   const { count: holdedJobsFailed } = await admin
     .from('holded_sync_jobs')
@@ -212,6 +248,7 @@ export async function GET(request: NextRequest) {
     casesAwaitingDocs: (awaitingDocsCases ?? []).map(toCaseRow),
     quotesOpen,
     quotesExpiredToday,
+    clientsNoPurchase,
     paymentsFailedSubs,
     newLeads24h      : newLeads24h ?? 0,
     newMessages24h   : newMessages24h ?? 0,
