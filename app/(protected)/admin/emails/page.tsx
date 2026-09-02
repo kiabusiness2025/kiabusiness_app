@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { Mail, CheckCircle2, AlertCircle, Clock, Trash2, RefreshCw, ChevronDown, ChevronUp, Loader2, RotateCcw } from 'lucide-react';
+import { Mail, CheckCircle2, AlertCircle, Clock, Trash2, RefreshCw, ChevronDown, ChevronUp, Loader2, RotateCcw, Eye, X } from 'lucide-react';
 
 interface EmailEvent {
   id: number;
@@ -47,6 +47,10 @@ export default function AdminEmailsPage() {
   const [deleting, setDeleting] = useState(false);
   const [resending, setResending] = useState<number | null>(null);
   const [toast, setToast] = useState<{ msg: string; type: 'ok' | 'err' } | null>(null);
+  const [viewing, setViewing] = useState<EmailEvent | null>(null);
+  const [viewHtml, setViewHtml] = useState<string | null>(null);
+  const [viewLoading, setViewLoading] = useState(false);
+  const [viewError, setViewError] = useState<string | null>(null);
 
   const showToast = (msg: string, type: 'ok' | 'err' = 'ok') => {
     setToast({ msg, type });
@@ -117,6 +121,27 @@ export default function AdminEmailsPage() {
       showToast((err as Error).message ?? 'No se puede reenviar automáticamente', 'err');
     } finally {
       setResending(null);
+    }
+  };
+
+  const handleView = async (ev: EmailEvent) => {
+    setViewing(ev);
+    setViewHtml(null);
+    setViewError(null);
+    setViewLoading(true);
+    try {
+      const res = await fetch(`/api/admin/emails/${ev.id}`);
+      const data = await res.json();
+      if (!res.ok) { setViewError(data.error ?? 'No se pudo cargar el contenido'); return; }
+      if (!data.contentAvailable) {
+        setViewError('Este email se envió antes de que empezáramos a guardar el contenido — no hay copia disponible.');
+        return;
+      }
+      setViewHtml(data.html);
+    } catch {
+      setViewError('Error de conexión');
+    } finally {
+      setViewLoading(false);
     }
   };
 
@@ -244,6 +269,15 @@ export default function AdminEmailsPage() {
                           </td>
                           <td className="py-3 pr-3">
                             <div className="flex items-center justify-end gap-1">
+                              <button
+                                type="button"
+                                onClick={() => handleView(ev)}
+                                className="rounded-lg p-1.5 text-[#9ca3af] transition hover:bg-[#f0e9d8] hover:text-[#07111d]"
+                                title="Ver contenido"
+                                aria-label="Ver contenido"
+                              >
+                                <Eye className="h-3.5 w-3.5" />
+                              </button>
                               {(ev.last_error || ev.status === 'failed') && (
                                 <button
                                   type="button"
@@ -298,6 +332,54 @@ export default function AdminEmailsPage() {
         </div>
 
       </div>
+
+      {/* ── Content preview modal ── */}
+      {viewing && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => setViewing(null)}
+        >
+          <div
+            className="flex h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-[#f0e9d8] px-5 py-4">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-[#07111d]">{viewing.subject}</p>
+                <p className="mt-0.5 text-xs text-[#7a6e5f]">
+                  Para {viewing.recipient_email} · {new Date(viewing.created_at).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' })}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewing(null)}
+                aria-label="Cerrar"
+                className="shrink-0 rounded-lg p-1.5 text-[#9ca3af] hover:bg-[#f0e9d8]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-hidden bg-[#f8f4eb]">
+              {viewLoading ? (
+                <div className="flex h-full items-center justify-center text-[#7a6e5f]">
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                </div>
+              ) : viewError ? (
+                <div className="flex h-full items-center justify-center px-6 text-center text-sm text-[#7a6e5f]">
+                  {viewError}
+                </div>
+              ) : viewHtml ? (
+                <iframe
+                  title="Contenido del email"
+                  srcDoc={viewHtml}
+                  sandbox=""
+                  className="h-full w-full border-0 bg-white"
+                />
+              ) : null}
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
